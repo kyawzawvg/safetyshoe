@@ -15,7 +15,7 @@ interface Props {
 }
 
 export const StockScreen: React.FC<Props> = ({ initialAction }) => {
-  const { state, transferStock, adjustStockCount, showToast } = useAppStore();
+  const { state, t, transferStock, adjustStockCount, showToast } = useAppStore();
 
   const [selectedProductId, setSelectedProductId] = useState<string>(
     state.products[0]?.id || 'prod_vanguard'
@@ -49,7 +49,6 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
     (b) => b.productId === selectedProductId && b.status !== 'ordered'
   );
 
-  // Compute totals per warehouse & grand total for selected product
   const warehouseSums: Record<string, number> = {};
   for (const w of activeWarehouses) {
     warehouseSums[w.id] = 0;
@@ -67,7 +66,6 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
       rowTotal += q;
     }
 
-    // Total ordered & sold for this variant
     const orderedTotal = state.batchItems
       .filter((i) => i.variantId === v.id)
       .reduce((s, i) => s + i.orderedQty, 0);
@@ -139,12 +137,12 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
   };
 
   const moveTypeLabel: Record<string, { label: string; color: string }> = {
-    in: { label: 'ပစ္စည်းအဝင်', color: 'bg-emerald-100 text-emerald-800' },
-    sale_out: { label: 'အရောင်းထွက်', color: 'bg-blue-100 text-blue-800' },
-    transfer: { label: 'ဂိုဒေါင်ပြောင်း', color: 'bg-amber-100 text-amber-800' },
-    return_in: { label: 'ဖောက်သည်ပြန်အပ်', color: 'bg-purple-100 text-purple-800' },
-    lost: { label: 'ပျောက်ဆုံး/ပျက်စီး', color: 'bg-rose-100 text-rose-800' },
-    count_adjust: { label: 'လက်ကျန်ညှိ', color: 'bg-slate-200 text-slate-800' },
+    in: { label: t('move_in'), color: 'bg-emerald-100 text-emerald-800' },
+    sale_out: { label: t('move_sale_out'), color: 'bg-blue-100 text-blue-800' },
+    transfer: { label: t('move_transfer'), color: 'bg-amber-100 text-amber-800' },
+    return_in: { label: t('move_return_in'), color: 'bg-purple-100 text-purple-800' },
+    lost: { label: t('move_lost'), color: 'bg-rose-100 text-rose-800' },
+    count_adjust: { label: t('move_count_adjust'), color: 'bg-slate-200 text-slate-800' },
   };
 
   return (
@@ -160,7 +158,7 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Boxes className="w-4 h-4" /> Size လက်ကျန်ဇယား
+            <Boxes className="w-4 h-4" /> {t('tab_size_matrix')}
           </button>
           <button
             onClick={() => setActiveTab('history')}
@@ -170,7 +168,7 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <History className="w-4 h-4" /> အဝင်/အထွက် မှတ်တမ်း
+            <History className="w-4 h-4" /> {t('tab_move_history')}
           </button>
         </div>
 
@@ -179,7 +177,7 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
             onClick={() => setTransferOpen(true)}
             className="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-sm rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer"
           >
-            <ArrowLeftRight className="w-4 h-4" /> ဂိုဒေါင်ပြောင်း
+            <ArrowLeftRight className="w-4 h-4" /> {t('btn_transfer')}
           </button>
           <button
             onClick={() => {
@@ -188,7 +186,7 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
             }}
             className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer"
           >
-            <ClipboardCheck className="w-4 h-4" /> လက်ကျန်စစ် / Lost
+            <ClipboardCheck className="w-4 h-4" /> {t('btn_count_lost')}
           </button>
         </div>
       </div>
@@ -221,12 +219,10 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
                 <div className="font-bold text-base">
                   {state.products.find((p) => p.id === selectedProductId)?.name}
                 </div>
-                <div className="text-xs text-slate-300">
-                  ဆိုဒ်အလိုက် ဂိုဒေါင်လက်ကျန် (ကွက်တစ်ခုနှိပ်၍ လက်ကျန်ညှိနိုင်သည်)
-                </div>
+                <div className="text-xs text-slate-300">{t('stock_table_hint')}</div>
               </div>
               <div className="bg-amber-500 text-slate-950 font-extrabold px-3.5 py-1.5 rounded-xl text-sm mm-num">
-                စုစုပေါင်း: {formatNumber(grandTotal)} ရံ
+                {t('total')}: {formatNumber(grandTotal)} {t('pair_unit')}
               </div>
             </div>
 
@@ -234,17 +230,17 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
-                    <th className="py-3 px-4 text-left font-bold">Size</th>
+                    <th className="py-3 px-4 text-left font-bold">{t('size')}</th>
                     {activeWarehouses.map((w) => (
                       <th key={w.id} className="py-3 px-4 text-right font-bold">
                         {w.name}
                       </th>
                     ))}
                     <th className="py-3 px-4 text-right font-bold bg-amber-50 text-amber-950">
-                      စုစုပေါင်း လက်ကျန်
+                      {t('col_total_stock')}
                     </th>
                     <th className="py-3 px-4 text-right font-bold hidden sm:table-cell text-slate-500">
-                      စုစုပေါင်း မှာဖူးသမျှ
+                      {t('col_ever_ordered')}
                     </th>
                   </tr>
                 </thead>
@@ -256,9 +252,7 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
                         <td className="py-3 px-4 font-extrabold text-slate-900 mm-num">
                           <span className="inline-flex items-center gap-1.5">
                             Size {variant.sizeLabel}
-                            {isLow && (
-                              <AlertCircle className="w-4 h-4 text-rose-500" />
-                            )}
+                            {isLow && <AlertCircle className="w-4 h-4 text-rose-500" />}
                           </span>
                         </td>
                         {activeWarehouses.map((w) => (
@@ -266,7 +260,7 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
                             key={w.id}
                             onClick={() => openAdjustForVariant(variant.id, w.id)}
                             className="py-3 px-4 text-right font-semibold text-slate-700 mm-num cursor-pointer hover:bg-amber-50/70"
-                            title="လက်ကျန်ညှိရန် နှိပ်ပါ"
+                            title={t('click_to_adjust')}
                           >
                             {formatNumber(byWh[w.id])}
                           </td>
@@ -313,7 +307,7 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
         /* Movement History List */
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
           <div className="p-4 border-b border-slate-200 font-bold text-slate-900">
-            ပစ္စည်းအဝင် / အထွက် / ပြောင်းရွှေ့ မှတ်တမ်း ({state.stockMovements.length})
+            {t('move_history_title')} ({state.stockMovements.length})
           </div>
           <div className="divide-y divide-slate-100">
             {state.stockMovements.map((m) => {
@@ -340,15 +334,19 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
                     </div>
                     <div className="text-xs text-slate-500 mt-1">
                       {m.moveDate}
-                      {fromWh ? ` • မှ: ${fromWh.name}` : ''}
-                      {toWh ? ` → သို့: ${toWh.name}` : ''}
+                      {fromWh ? ` • ${t('from_label')} ${fromWh.name}` : ''}
+                      {toWh ? ` → ${t('to_label')} ${toWh.name}` : ''}
                       {m.note ? ` • ${m.note}` : ''}
                     </div>
                   </div>
                   <div className="text-right shrink-0">
                     <div className="font-extrabold text-base text-slate-900 mm-num">
-                      {m.moveType === 'in' || m.moveType === 'return_in' ? '+' : m.moveType === 'transfer' ? '⇄ ' : '-'}
-                      {formatNumber(m.qty)} ရံ
+                      {m.moveType === 'in' || m.moveType === 'return_in'
+                        ? '+'
+                        : m.moveType === 'transfer'
+                        ? '⇄ '
+                        : '-'}
+                      {formatNumber(m.qty)} {t('pair_unit')}
                     </div>
                     <div className="text-[11px] text-slate-400">{m.refNo}</div>
                   </div>
@@ -367,7 +365,7 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
             className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="font-bold text-lg text-slate-900">ဂိုဒေါင်ပြောင်းရွှေ့မည်</h3>
+              <h3 className="font-bold text-lg text-slate-900">{t('modal_transfer_title')}</h3>
               <button
                 type="button"
                 onClick={() => setTransferOpen(false)}
@@ -380,7 +378,7 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">
-                  ထွက်မည့် ဂိုဒေါင်
+                  {t('from_wh')}
                 </label>
                 <select
                   value={trFromWh}
@@ -396,7 +394,7 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">
-                  ဝင်မည့် ဂိုဒေါင်
+                  {t('to_wh')}
                 </label>
                 <select
                   value={trToWh}
@@ -414,7 +412,9 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Size ရွေးပါ</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  {t('choose_size')}
+                </label>
                 <select
                   value={trVariantId}
                   onChange={(e) => setTrVariantId(e.target.value)}
@@ -428,7 +428,9 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">အသုတ် (Batch)</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  {t('choose_batch')}
+                </label>
                 <select
                   value={trBatchId}
                   onChange={(e) => setTrBatchId(e.target.value)}
@@ -445,7 +447,7 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
 
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
-                ပြောင်းမည့် အရေအတွက် (ရံ)
+                {t('transfer_qty')}
               </label>
               <input
                 type="number"
@@ -458,10 +460,10 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">မှတ်ချက်</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">{t('notes')}</label>
               <input
                 type="text"
-                placeholder="ဥပမာ - Dagon Sait Kan > Ahlone Cargo"
+                placeholder={t('transfer_note_ph')}
                 value={trNote}
                 onChange={(e) => setTrNote(e.target.value)}
                 className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm"
@@ -472,7 +474,7 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
               type="submit"
               className="w-full py-3.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl text-base cursor-pointer"
             >
-              ဂိုဒေါင်ပြောင်းရွှေ့မှု အတည်ပြုမည်
+              {t('confirm_transfer')}
             </button>
           </form>
         </div>
@@ -486,9 +488,7 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
             className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="font-bold text-lg text-slate-900">
-                လက်ကျန်ကိုက်စစ် / ပျောက်ဆုံးမှတ်မည်
-              </h3>
+              <h3 className="font-bold text-lg text-slate-900">{t('modal_adjust_title')}</h3>
               <button
                 type="button"
                 onClick={() => setAdjustOpen(false)}
@@ -508,7 +508,7 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
                     : 'bg-slate-50 text-slate-700 border-slate-200'
                 }`}
               >
-                လက်ကျန်စစ်ညှိ (Count)
+                {t('btn_count_mode')}
               </button>
               <button
                 type="button"
@@ -522,13 +522,15 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
                     : 'bg-slate-50 text-slate-700 border-slate-200'
                 }`}
               >
-                ပျောက်ဆုံး/ပျက်စီး (LOST)
+                {t('btn_lost_mode')}
               </button>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">ဂိုဒေါင်</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  {t('warehouse')}
+                </label>
                 <select
                   value={adjWhId}
                   onChange={(e) => setAdjWhId(e.target.value)}
@@ -542,7 +544,7 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Size</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">{t('size')}</label>
                 <select
                   value={adjVariantId}
                   onChange={(e) => setAdjVariantId(e.target.value)}
@@ -559,9 +561,7 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
 
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
-                {adjType === 'lost'
-                  ? 'ပျောက်ဆုံး/ပျက်စီး အရေအတွက် (ရံ)'
-                  : 'ဂိုဒေါင်ထဲ တကယ်ရေတွက်ရရှိသော လက်ကျန် (ရံ)'}
+                {adjType === 'lost' ? t('lost_qty_label') : t('actual_qty_label')}
               </label>
               <input
                 type="number"
@@ -574,10 +574,12 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">အကြောင်းအရာ</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                {t('reason_label')}
+              </label>
               <input
                 type="text"
-                placeholder="ဥပမာ - လကုန်လက်ကျန်စစ် / ဖိနပ်တစ်ဖက်ပျက်စီး"
+                placeholder={t('reason_ph')}
                 value={adjNote}
                 onChange={(e) => setAdjNote(e.target.value)}
                 className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm"
@@ -588,7 +590,7 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
               type="submit"
               className="w-full py-3.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-base cursor-pointer"
             >
-              သိမ်းဆည်းမည်
+              {t('save')}
             </button>
           </form>
         </div>

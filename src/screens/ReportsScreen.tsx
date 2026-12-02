@@ -15,9 +15,8 @@ import {
 import { exportBusinessWorkbook } from '../lib/excelExport';
 
 export const ReportsScreen: React.FC = () => {
-  const { state, canViewCostProfit, showToast } = useAppStore();
+  const { state, t, canViewCostProfit, showToast } = useAppStore();
 
-  // Best-selling sizes from all completed sales
   const sizeCounts: Record<string, number> = {};
   for (const s of state.sales) {
     if (s.status === 'cancelled' || s.docType === 'quotation') continue;
@@ -27,11 +26,9 @@ export const ReportsScreen: React.FC = () => {
       sizeCounts[sz] = (sizeCounts[sz] || 0) + (it.qty - it.returnedQty);
     }
   }
-  const sizeRanking = Object.entries(sizeCounts)
-    .sort((a, b) => Number(a[0]) - Number(b[0]));
+  const sizeRanking = Object.entries(sizeCounts).sort((a, b) => Number(a[0]) - Number(b[0]));
   const maxSizeQty = Math.max(1, ...sizeRanking.map(([, q]) => q));
 
-  // Top customers
   const custMap = new Map<string, { name: string; qty: number; totalSale: number }>();
   for (const s of state.sales) {
     if (s.status === 'cancelled' || s.docType !== 'sale') continue;
@@ -48,7 +45,6 @@ export const ReportsScreen: React.FC = () => {
     .sort((a, b) => b.totalSale - a.totalSale)
     .slice(0, 8);
 
-  // Batch cost & profit summary table
   const batchSummaries = state.batches.map((b) => {
     const lc = calculateBatchLandedCost(
       b,
@@ -67,7 +63,7 @@ export const ReportsScreen: React.FC = () => {
 
   const handleExportExcel = () => {
     exportBusinessWorkbook(state, canViewCostProfit);
-    showToast('Excel (.xlsx) ဖိုင် ထုတ်ယူပြီးပါပြီ');
+    showToast(t('toast_excel_exported'));
   };
 
   return (
@@ -77,17 +73,15 @@ export const ReportsScreen: React.FC = () => {
         <div>
           <h2 className="font-bold text-base sm:text-lg flex items-center gap-2">
             <BarChart3 className="w-5 h-5 text-amber-400" />
-            လုပ်ငန်းအစီရင်ခံစာနှင့် Excel ထုတ်ယူခြင်း
+            {t('reports_banner_title')}
           </h2>
-          <p className="text-xs text-slate-300 mt-1">
-            Size လက်ကျန်၊ အသုတ်အလိုက် ကျသင့်ဈေး (Gain/Loss မပါ)၊ အရောင်းနှင့် ငွေစာရင်းတို့ကို Excel (.xlsx) အဖြစ် တိုက်ရိုက်ထုတ်နိုင်သည်
-          </p>
+          <p className="text-xs text-slate-300 mt-1">{t('reports_banner_sub')}</p>
         </div>
         <button
           onClick={handleExportExcel}
           className="px-5 py-3 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-extrabold rounded-xl text-sm flex items-center justify-center gap-2 shrink-0 cursor-pointer"
         >
-          <FileSpreadsheet className="w-5 h-5" /> Excel (.xlsx) ထုတ်မည်
+          <FileSpreadsheet className="w-5 h-5" /> {t('btn_export_excel')}
         </button>
       </div>
 
@@ -97,10 +91,10 @@ export const ReportsScreen: React.FC = () => {
           <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between">
             <div className="font-bold text-slate-900 flex items-center gap-2">
               <TrendingUp className="w-5 h-5 text-amber-500" />
-              အသုတ် (Batch) အလိုက် ကုန်ကျစရိတ်နှင့် ၁ ရံကျသင့်ဈေး ဇယား
+              {t('batch_report_title')}
             </div>
             <span className="text-xs text-slate-500 hidden sm:inline">
-              ဝယ်ဈေး + သယ်ယူစရိတ် = စုစုပေါင်းကုန်ကျစရိတ်
+              {t('batch_report_formula')}
             </span>
           </div>
 
@@ -108,16 +102,16 @@ export const ReportsScreen: React.FC = () => {
             <table className="w-full text-xs sm:text-sm">
               <thead>
                 <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
-                  <th className="py-3 px-3 text-left font-bold">အသုတ် (Round)</th>
-                  <th className="py-3 px-3 text-right font-bold">အရေအတွက်</th>
-                  <th className="py-3 px-3 text-right font-bold">ဝယ်ဈေး (MMK)</th>
-                  <th className="py-3 px-3 text-right font-bold">သယ်ယူ/အခြားစရိတ်</th>
-                  <th className="py-3 px-3 text-right font-bold">စုစုပေါင်း ကုန်ကျစရိတ်</th>
+                  <th className="py-3 px-3 text-left font-bold">{t('col_round')}</th>
+                  <th className="py-3 px-3 text-right font-bold">{t('qty')}</th>
+                  <th className="py-3 px-3 text-right font-bold">{t('col_purchase')}</th>
+                  <th className="py-3 px-3 text-right font-bold">{t('col_extra')}</th>
+                  <th className="py-3 px-3 text-right font-bold">{t('col_total_cost')}</th>
                   <th className="py-3 px-3 text-right font-bold bg-amber-50 text-amber-950">
-                    ၁ ရံ ကျသင့်ဈေး
+                    {t('col_unit_cost')}
                   </th>
                   <th className="py-3 px-3 text-right font-bold text-emerald-800">
-                    မှတ်တမ်းတင် အမြတ်
+                    {t('col_profit')}
                   </th>
                 </tr>
               </thead>
@@ -160,10 +154,7 @@ export const ReportsScreen: React.FC = () => {
       ) : (
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 flex items-center gap-3 text-amber-900 text-sm">
           <Lock className="w-5 h-5 shrink-0 text-amber-600" />
-          <div>
-            လက်ရှိအကောင့်တွင် <strong>ဝယ်ဈေးနှင့် အမြတ် ကြည့်ခွင့်</strong> ပိတ်ထားပါသည်။
-            ဆိုဒ်အရောင်းရဆုံးစာရင်းနှင့် လက်ကျန် Excel ဖိုင်များကိုသာ ကြည့်ရှုနိုင်ပါသည်။
-          </div>
+          <div>{t('wh_locked_notice')}</div>
         </div>
       )}
 
@@ -171,9 +162,7 @@ export const ReportsScreen: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Best-Selling Sizes Visual */}
         <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3">
-          <h3 className="font-bold text-slate-900">
-            ဆိုဒ်အလိုက် အရောင်းရဆုံး စာရင်း (Size Demand)
-          </h3>
+          <h3 className="font-bold text-slate-900">{t('size_demand_title')}</h3>
           <div className="space-y-2.5">
             {sizeRanking.map(([sz, qty]) => {
               const pct = Math.round((qty / maxSizeQty) * 100);
@@ -189,7 +178,7 @@ export const ReportsScreen: React.FC = () => {
                     />
                   </div>
                   <div className="w-16 text-right text-xs font-extrabold text-slate-900 mm-num">
-                    {formatNumber(qty)} ရံ
+                    {formatNumber(qty)} {t('pair_unit')}
                   </div>
                 </div>
               );
@@ -201,7 +190,7 @@ export const ReportsScreen: React.FC = () => {
         <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3">
           <h3 className="font-bold text-slate-900 flex items-center gap-2">
             <Award className="w-5 h-5 text-amber-500" />
-            အများဆုံး ဝယ်ယူသော ဖောက်သည်များ
+            {t('top_customers_title')}
           </h3>
           <div className="divide-y divide-slate-100">
             {topCustomers.map((c, i) => (
@@ -221,7 +210,7 @@ export const ReportsScreen: React.FC = () => {
                   <div className="min-w-0">
                     <div className="font-bold text-sm text-slate-900 truncate">{c.name}</div>
                     <div className="text-xs text-slate-500 mm-num">
-                      စုစုပေါင်း {formatNumber(c.qty)} ရံ
+                      {t('total')} {formatNumber(c.qty)} {t('pair_unit')}
                     </div>
                   </div>
                 </div>

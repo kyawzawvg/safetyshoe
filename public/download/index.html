@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0f172a" />
-    <title>MYSafety Stock — Android App (Safety.apk) ဒေါင်းလုဒ်</title>
+    <title>MYSafety Stock — Safety.apk Download</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -30,10 +30,27 @@
         max-width: 460px;
         background: #ffffff;
         border-radius: 24px;
-        padding: 28px 22px;
+        padding: 24px 22px 28px;
         box-shadow: 0 20px 50px rgba(15, 23, 42, 0.16);
         border: 1px solid #e2e8f0;
       }
+      .top-bar {
+        display: flex;
+        justify-content: flex-end;
+        margin-bottom: 10px;
+      }
+      .lang-btn {
+        border: 1px solid #cbd5e1;
+        background: #f8fafc;
+        color: #0f172a;
+        font-weight: 700;
+        font-size: 12px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        cursor: pointer;
+        font-family: inherit;
+      }
+      .lang-btn:hover { border-color: #f59e0b; background: #fffbeb; }
       .brand {
         display: flex;
         align-items: center;
@@ -54,23 +71,9 @@
         flex-shrink: 0;
         box-shadow: 0 6px 16px rgba(245, 158, 11, 0.35);
       }
-      h1 {
-        margin: 0;
-        font-size: 20px;
-        font-weight: 800;
-        color: #0f172a;
-      }
-      .subtitle {
-        margin: 2px 0 0;
-        font-size: 13px;
-        color: #64748b;
-      }
-      .badges {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        margin-bottom: 20px;
-      }
+      h1 { margin: 0; font-size: 20px; font-weight: 800; color: #0f172a; }
+      .subtitle { margin: 2px 0 0; font-size: 13px; color: #64748b; }
+      .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
       .badge {
         background: #f1f5f9;
         color: #334155;
@@ -80,10 +83,7 @@
         border-radius: 999px;
         font-family: 'Inter', 'Noto Sans Myanmar', sans-serif;
       }
-      .badge.amber {
-        background: #fef3c7;
-        color: #92400e;
-      }
+      .badge.amber { background: #fef3c7; color: #92400e; }
       .btn-download {
         display: flex;
         align-items: center;
@@ -98,10 +98,8 @@
         font-size: 16px;
         border-radius: 16px;
         box-shadow: 0 8px 20px rgba(16, 185, 129, 0.3);
-        transition: transform 0.12s ease, background 0.15s ease;
       }
       .btn-download:hover { background: #059669; }
-      .btn-download:active { transform: scale(0.98); }
       .btn-web {
         display: flex;
         align-items: center;
@@ -124,39 +122,24 @@
         border-radius: 16px;
         padding: 16px;
       }
-      .steps-title {
-        font-weight: 800;
-        font-size: 14px;
-        margin: 0 0 10px;
-        color: #0f172a;
-      }
-      .steps ol {
-        margin: 0;
-        padding-left: 20px;
-        font-size: 13px;
-        color: #334155;
-      }
-      .steps li {
-        margin-bottom: 6px;
-      }
-      .steps li:last-child {
-        margin-bottom: 0;
-      }
-      .footer {
-        margin-top: 16px;
-        text-align: center;
-        font-size: 12px;
-        color: #64748b;
-      }
+      .steps-title { font-weight: 800; font-size: 14px; margin: 0 0 10px; color: #0f172a; }
+      .steps ol { margin: 0; padding-left: 20px; font-size: 13px; color: #334155; }
+      .steps li { margin-bottom: 6px; }
+      .steps li:last-child { margin-bottom: 0; }
+      .footer { margin-top: 16px; text-align: center; font-size: 12px; color: #64748b; }
     </style>
   </head>
   <body>
     <main class="card">
+      <div class="top-bar">
+        <button id="langToggle" class="lang-btn" type="button">🌐 English</button>
+      </div>
+
       <div class="brand">
         <div class="logo">MS</div>
         <div>
           <h1>MYSafety Stock App</h1>
-          <p class="subtitle">ပစ္စည်းလက်ကျန်၊ အရောင်းနှင့် ငွေစာရင်း (Android)</p>
+          <p id="subtitle" class="subtitle">ပစ္စည်းလက်ကျန်၊ အရောင်းနှင့် ငွေစာရင်း (Android)</p>
         </div>
       </div>
 
@@ -173,16 +156,16 @@
           <polyline points="7 10 12 15 17 10" />
           <line x1="12" y1="15" x2="12" y2="3" />
         </svg>
-        <span>Safety.apk ဒေါင်းလုဒ်ဆွဲမည်</span>
+        <span id="dlBtnText">Safety.apk ဒေါင်းလုဒ်ဆွဲမည်</span>
       </a>
 
-      <a class="btn-web" href="/">
+      <a id="webBtnText" class="btn-web" href="/">
         Web App ဖြင့် တိုက်ရိုက်အသုံးပြုမည်
       </a>
 
       <section class="steps">
-        <h2 class="steps-title">ဖုန်းတွင် ထည့်သွင်းနည်း (Install လုပ်နည်း)</h2>
-        <ol>
+        <h2 id="stepsTitle" class="steps-title">ဖုန်းတွင် ထည့်သွင်းနည်း (Install လုပ်နည်း)</h2>
+        <ol id="stepsList">
           <li>အပေါ်မှ <strong>Safety.apk ဒေါင်းလုဒ်ဆွဲမည်</strong> ခလုတ်ကို နှိပ်ပါ။</li>
           <li>ဒေါင်းလုဒ်ပြီးလျှင် <strong>Safety.apk</strong> ဖိုင်ကို နှိပ်ဖွင့်ပါ <em>(Unknown apps ခွင့်ပြုချက်တောင်းပါက <strong>Allow / ခွင့်ပြုမည်</strong> နှိပ်ပါ)</em>။</li>
           <li><strong>Install</strong> နှိပ်ပြီး MYSafety Stock App ကို ချက်ချင်း စတင်အသုံးပြုနိုင်ပါပြီ။</li>
@@ -191,5 +174,51 @@
 
       <div class="footer">MYSafety / Vanguard Safety Shoes</div>
     </main>
+
+    <script>
+      const copy = {
+        my: {
+          btn: '🌐 English',
+          subtitle: 'ပစ္စည်းလက်ကျန်၊ အရောင်းနှင့် ငွေစာရင်း (Android)',
+          dl: 'Safety.apk ဒေါင်းလုဒ်ဆွဲမည်',
+          web: 'Web App ဖြင့် တိုက်ရိုက်အသုံးပြုမည်',
+          stepsTitle: 'ဖုန်းတွင် ထည့်သွင်းနည်း (Install လုပ်နည်း)',
+          steps: [
+            'အပေါ်မှ <strong>Safety.apk ဒေါင်းလုဒ်ဆွဲမည်</strong> ခလုတ်ကို နှိပ်ပါ။',
+            'ဒေါင်းလုဒ်ပြီးလျှင် <strong>Safety.apk</strong> ဖိုင်ကို နှိပ်ဖွင့်ပါ <em>(Unknown apps ခွင့်ပြုချက်တောင်းပါက <strong>Allow / ခွင့်ပြုမည်</strong> နှိပ်ပါ)</em>။',
+            '<strong>Install</strong> နှိပ်ပြီး MYSafety Stock App ကို ချက်ချင်း စတင်အသုံးပြုနိုင်ပါပြီ။',
+          ],
+        },
+        en: {
+          btn: '🌐 မြန်မာ',
+          subtitle: 'Stock, Sales, Landed Cost & Cash Book (Android)',
+          dl: 'Download Safety.apk',
+          web: 'Open Web App in Browser',
+          stepsTitle: 'How to Install on Android',
+          steps: [
+            'Tap the green <strong>Download Safety.apk</strong> button above.',
+            'Open the downloaded <strong>Safety.apk</strong> file <em>(if Android asks about Unknown apps, tap <strong>Allow</strong>)</em>.',
+            'Tap <strong>Install</strong> and start using MYSafety Stock right away.',
+          ],
+        },
+      };
+      let lang = 'my';
+      function render() {
+        const c = copy[lang];
+        document.documentElement.lang = lang;
+        document.getElementById('langToggle').textContent = c.btn;
+        document.getElementById('subtitle').textContent = c.subtitle;
+        document.getElementById('dlBtnText').textContent = c.dl;
+        document.getElementById('webBtnText').textContent = c.web;
+        document.getElementById('stepsTitle').textContent = c.stepsTitle;
+        document.getElementById('stepsList').innerHTML = c.steps
+          .map((s) => '<li>' + s + '</li>')
+          .join('');
+      }
+      document.getElementById('langToggle').addEventListener('click', () => {
+        lang = lang === 'my' ? 'en' : 'my';
+        render();
+      });
+    </script>
   </body>
 </html>

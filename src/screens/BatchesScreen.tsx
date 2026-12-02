@@ -14,11 +14,11 @@ import { BatchCost, CostGroup } from '../types';
 import { useAppStore } from '../store/AppStore';
 import {
   calculateBatchLandedCost,
-  COST_GROUP_LABELS,
   formatMmk,
   formatNumber,
   todayIso,
 } from '../lib/calculations';
+import { COST_GROUP_LABELS_I18N, ROUNDING_LABEL_I18N } from '../i18n/translations';
 
 interface Props {
   initialAction?: string;
@@ -27,12 +27,17 @@ interface Props {
 export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
   const {
     state,
+    lang,
+    t,
     canViewCostProfit,
     createBatch,
     receiveBatchStock,
     addBatchCost,
     deleteBatchCost,
   } = useAppStore();
+
+  const costGroupLabels = COST_GROUP_LABELS_I18N[lang];
+  const roundingLabels = ROUNDING_LABEL_I18N[lang];
 
   const [expandedBatchId, setExpandedBatchId] = useState<string>(
     state.batches.find((b) => b.id === 'bat_8')?.id || state.batches[0]?.id || ''
@@ -65,12 +70,6 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
   const [nbNotes, setNbNotes] = useState('');
   const [nbSizeQtys, setNbSizeQtys] = useState<Record<string, string>>({});
 
-  const roundingLabelMap = {
-    round_up_100: 'ရာဂဏန်းတင် (Excel ပုံစံ)',
-    exact_2: 'ဒသမ ၂ လုံး အတိအကျ (Odoo ပုံစံ)',
-    exact_int: 'ကိန်းပြည့် အနီးစပ်ဆုံး',
-  };
-
   const computedCostMmk =
     costCurrency === 'MMK'
       ? Number(costOriginalAmt) || 0
@@ -83,7 +82,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
       {
         batchId: costModalBatchId,
         costGroup,
-        label: costLabel.trim() || COST_GROUP_LABELS[costGroup],
+        label: costLabel.trim() || costGroupLabels[costGroup],
         paidDate: costDate,
         originalCurrency: costCurrency,
         originalAmount: Number(costOriginalAmt) || 0,
@@ -133,10 +132,22 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
 
   const statusChip = (status: string) => {
     if (status === 'ordered')
-      return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800">မှာထားဆဲ</span>;
+      return (
+        <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800">
+          {t('status_ordered')}
+        </span>
+      );
     if (status === 'arrived')
-      return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">ဂိုဒေါင်ရောက်ပြီး</span>;
-    return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-200 text-slate-700">ရောင်းကုန်ပြီး</span>;
+      return (
+        <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+          {t('status_arrived')}
+        </span>
+      );
+    return (
+      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-200 text-slate-700">
+        {t('status_sold_out')}
+      </span>
+    );
   };
 
   return (
@@ -146,12 +157,12 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
         <div>
           <div className="flex items-center gap-2 font-bold text-amber-400 text-sm">
             <Calculator className="w-4 h-4" />
-            ရိုးရှင်းသော ကုန်ကျစရိတ် တွက်ချက်မှု (Gain / Loss လုံးဝမပါ)
+            {t('lc_banner_title')}
           </div>
           <div className="text-xs text-slate-300 mt-1">
-            (ပစ္စည်းဝယ်ဈေး + သယ်ယူ/အခြားစရိတ်) ÷ အရေအတွက် = ၁ ရံ ကျသင့်ဈေး • လက်ရှိ Setting:{' '}
+            {t('lc_banner_formula')}{' '}
             <span className="text-white font-bold">
-              {roundingLabelMap[state.settings.costRoundingMode]}
+              {roundingLabels[state.settings.costRoundingMode]}
             </span>
           </div>
         </div>
@@ -159,7 +170,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
           onClick={() => setNewBatchOpen(true)}
           className="px-4 py-3 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl text-sm flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
         >
-          <Plus className="w-4 h-4 stroke-[2.5]" /> အသုတ်အသစ်ဖွင့်မည်
+          <Plus className="w-4 h-4 stroke-[2.5]" /> {t('btn_new_batch')}
         </button>
       </div>
 
@@ -198,10 +209,10 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
                     {statusChip(batch.status)}
                   </div>
                   <div className="text-xs text-slate-500">
-                    {prod?.name} • မှာရက်: {batch.orderDate}
-                    {batch.arrivalDate ? ` • ရောက်ရက်: ${batch.arrivalDate}` : ''} •{' '}
+                    {prod?.name} • {t('order_date_lbl')} {batch.orderDate}
+                    {batch.arrivalDate ? ` • ${t('arrival_date_lbl')} ${batch.arrivalDate}` : ''} •{' '}
                     <span className="font-bold text-slate-700 mm-num">
-                      {formatNumber(summary.effectiveQty)} ရံ
+                      {formatNumber(summary.effectiveQty)} {t('pair_unit')}
                     </span>
                   </div>
                 </div>
@@ -210,7 +221,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
                   {canViewCostProfit ? (
                     <div className="text-left sm:text-right">
                       <div className="text-[11px] text-slate-500 font-medium">
-                        ၁ ရံ ကျသင့်ဈေး (Unit Cost)
+                        {t('unit_cost_lbl')}
                       </div>
                       <div className="text-lg font-extrabold text-amber-600 mm-num">
                         {summary.unitLandedCostMmk > 0
@@ -218,17 +229,17 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
                               summary.unitLandedCostMmk,
                               state.settings.costRoundingMode === 'exact_2'
                             )
-                          : 'စရိတ်မထည့်ရသေး'}
+                          : t('cost_not_added')}
                       </div>
                       {summary.totalLandedCostMmk > 0 && (
                         <div className="text-[11px] text-slate-500 mm-num">
-                          စုစုပေါင်း: {formatMmk(summary.totalLandedCostMmk)}
+                          {t('total')}: {formatMmk(summary.totalLandedCostMmk)}
                         </div>
                       )}
                     </div>
                   ) : (
                     <div className="text-sm font-bold text-slate-700 mm-num">
-                      {formatNumber(summary.effectiveQty)} ရံ
+                      {formatNumber(summary.effectiveQty)} {t('pair_unit')}
                     </div>
                   )}
                   {isOpen ? (
@@ -242,14 +253,13 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
               {/* Expanded Detail Panel */}
               {isOpen && (
                 <div className="border-t border-slate-200 bg-slate-50/70 p-4 space-y-4">
-                  {/* Action Buttons inside Batch */}
                   <div className="flex flex-wrap gap-2">
                     {batch.status === 'ordered' && (
                       <button
                         onClick={() => setReceiveBatchId(batch.id)}
                         className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl flex items-center gap-1.5 cursor-pointer"
                       >
-                        <PackageCheck className="w-4 h-4" /> ဂိုဒေါင်သို့ လက်ခံမည် (Receive)
+                        <PackageCheck className="w-4 h-4" /> {t('btn_receive_stock')}
                       </button>
                     )}
                     {canViewCostProfit && (
@@ -261,7 +271,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
                         }}
                         className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm rounded-xl flex items-center gap-1.5 cursor-pointer"
                       >
-                        <Plus className="w-4 h-4" /> ဝယ်ဈေး / သယ်ယူခ ထည့်မည်
+                        <Plus className="w-4 h-4" /> {t('btn_add_cost')}
                       </button>
                     )}
                   </div>
@@ -271,20 +281,22 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
                     <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                         <div className="bg-slate-50 p-3 rounded-xl">
-                          <div className="text-[11px] text-slate-500">ပစ္စည်းဝယ်ဈေး (Purchase)</div>
+                          <div className="text-[11px] text-slate-500">
+                            {t('purchase_cost_lbl')}
+                          </div>
                           <div className="font-extrabold text-slate-900 mt-0.5 mm-num">
                             {formatMmk(summary.totalPurchaseMmk)}
                           </div>
                         </div>
                         <div className="bg-slate-50 p-3 rounded-xl">
-                          <div className="text-[11px] text-slate-500">သယ်ယူ + အခြားစရိတ်</div>
+                          <div className="text-[11px] text-slate-500">{t('extra_cost_lbl')}</div>
                           <div className="font-extrabold text-blue-700 mt-0.5 mm-num">
                             + {formatMmk(summary.totalExtraCostMmk)}
                           </div>
                         </div>
                         <div className="bg-amber-50 p-3 rounded-xl border border-amber-200">
                           <div className="text-[11px] text-amber-800 font-semibold">
-                            စုစုပေါင်း ကုန်ကျစရိတ်
+                            {t('total_landed_lbl')}
                           </div>
                           <div className="font-extrabold text-amber-950 mt-0.5 mm-num">
                             = {formatMmk(summary.totalLandedCostMmk)}
@@ -292,7 +304,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
                         </div>
                         <div className="bg-emerald-50 p-3 rounded-xl border border-emerald-200">
                           <div className="text-[11px] text-emerald-800 font-semibold">
-                            ၁ ရံ ကျသင့်ဈေး (÷ {formatNumber(summary.effectiveQty)})
+                            {t('unit_cost_lbl')} (÷ {formatNumber(summary.effectiveQty)})
                           </div>
                           <div className="font-extrabold text-emerald-900 mt-0.5 mm-num">
                             {formatMmk(
@@ -303,13 +315,12 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
                           {state.settings.costRoundingMode === 'round_up_100' &&
                             summary.rawUnitCostMmk > 0 && (
                               <div className="text-[10px] text-emerald-700 mm-num">
-                                အတိအကျ: {formatMmk(summary.rawUnitCostMmk, true)}
+                                {t('exact_lbl')} {formatMmk(summary.rawUnitCostMmk, true)}
                               </div>
                             )}
                         </div>
                       </div>
 
-                      {/* Cost Items List */}
                       {costs.length > 0 ? (
                         <div className="divide-y divide-slate-100 text-sm">
                           {costs.map((c) => (
@@ -334,7 +345,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
                                 <button
                                   onClick={() => deleteBatchCost(c.id)}
                                   className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
-                                  title="ဖျက်မည်"
+                                  title={t('delete_title')}
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
@@ -343,9 +354,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
                           ))}
                         </div>
                       ) : (
-                        <div className="text-xs text-slate-500 py-2">
-                          ဤအသုတ်အတွက် ဝယ်ဈေးနှင့် သယ်ယူစရိတ် မထည့်ရသေးပါ။
-                        </div>
+                        <div className="text-xs text-slate-500 py-2">{t('no_costs_yet')}</div>
                       )}
                     </div>
                   )}
@@ -353,7 +362,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
                   {/* Size Breakdown Grid */}
                   <div className="bg-white rounded-xl border border-slate-200 p-3.5">
                     <div className="text-xs font-bold text-slate-600 mb-2">
-                      ဆိုဒ်အလိုက် အရေအတွက် (Size Breakdown)
+                      {t('size_breakdown_title')}
                     </div>
                     <div className="grid grid-cols-5 sm:grid-cols-10 gap-2">
                       {items.map((it) => {
@@ -389,9 +398,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
             className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 space-y-3.5 shadow-2xl max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="font-bold text-lg text-slate-900">
-                ဝယ်ဈေး / သယ်ယူစရိတ် ထည့်မည်
-              </h3>
+              <h3 className="font-bold text-lg text-slate-900">{t('modal_add_cost_title')}</h3>
               <button
                 type="button"
                 onClick={() => setCostModalBatchId(null)}
@@ -403,14 +410,14 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
 
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
-                ကုန်ကျစရိတ် အမျိုးအစား
+                {t('cost_group_lbl')}
               </label>
               <select
                 value={costGroup}
                 onChange={(e) => setCostGroup(e.target.value as CostGroup)}
                 className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm bg-white"
               >
-                {Object.entries(COST_GROUP_LABELS).map(([k, lbl]) => (
+                {Object.entries(costGroupLabels).map(([k, lbl]) => (
                   <option key={k} value={k}>
                     {lbl}
                   </option>
@@ -420,11 +427,11 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
 
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
-                အကြောင်းအရာ (Optional)
+                {t('desc_optional_lbl')}
               </label>
               <input
                 type="text"
-                placeholder="ဥပမာ - Ruili to MDY (KD Mandalay)"
+                placeholder={t('desc_cost_ph')}
                 value={costLabel}
                 onChange={(e) => setCostLabel(e.target.value)}
                 className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm"
@@ -433,7 +440,9 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
 
             <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">ငွေကြေး</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  {t('currency_lbl')}
+                </label>
                 <select
                   value={costCurrency}
                   onChange={(e) =>
@@ -449,7 +458,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
               </div>
               <div className="col-span-2">
                 <label className="block text-xs font-bold text-slate-600 mb-1">
-                  ပမာဏ ({costCurrency})
+                  {t('amount_lbl')} ({costCurrency})
                 </label>
                 <input
                   type="number"
@@ -466,7 +475,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
               <div className="grid grid-cols-2 gap-3 bg-amber-50 p-3 rounded-xl border border-amber-200">
                 <div>
                   <label className="block text-xs font-bold text-amber-900 mb-1">
-                    ငွေလွှဲသည့်နေ့ နှုန်း (Rate)
+                    {t('rate_paid_lbl')}
                   </label>
                   <input
                     type="number"
@@ -478,7 +487,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
                 </div>
                 <div>
                   <div className="text-xs font-bold text-amber-900 mb-1">
-                    ကျပ်ငွေ (တိုက်ရိုက် MMK)
+                    {t('direct_mmk_lbl')}
                   </div>
                   <div className="h-10 flex items-center font-extrabold text-amber-950 mm-num">
                     {formatMmk(computedCostMmk)}
@@ -489,7 +498,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">ရက်စွဲ</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">{t('date')}</label>
                 <input
                   type="date"
                   value={costDate}
@@ -498,7 +507,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">မှတ်ချက်</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">{t('notes')}</label>
                 <input
                   type="text"
                   value={costNote}
@@ -516,7 +525,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
                 className="w-4 h-4 accent-amber-500"
               />
               <span className="text-xs font-semibold text-slate-700">
-                ငွေစာရင်း (Cash Book) တွင်လည်း ငွေအထွက် အလိုအလျောက် မှတ်မည်
+                {t('auto_cashout_chk')}
               </span>
             </label>
 
@@ -524,7 +533,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
               type="submit"
               className="w-full py-3.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl text-base cursor-pointer"
             >
-              စရိတ်သိမ်းပြီး ၁ ရံဈေး ပြန်တွက်မည် ({formatMmk(computedCostMmk)})
+              {t('save_recalc_cost')} ({formatMmk(computedCostMmk)})
             </button>
           </form>
         </div>
@@ -537,9 +546,10 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="font-bold text-lg text-slate-900 flex items-center gap-2">
                 <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                ပစ္စည်းအဝင် ဂိုဒေါင်လက်ခံမည်
+                {t('modal_receive_title')}
               </h3>
               <button
+                type="button"
                 onClick={() => setReceiveBatchId(null)}
                 className="p-1.5 rounded-lg bg-slate-100 text-slate-600 cursor-pointer"
               >
@@ -549,7 +559,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
 
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
-                လက်ခံမည့် ဂိုဒေါင်
+                {t('receive_wh_lbl')}
               </label>
               <select
                 value={receiveWhId}
@@ -567,7 +577,9 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">ရောက်ရှိရက်စွဲ</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                {t('arrival_date_input')}
+              </label>
               <input
                 type="date"
                 value={receiveDate}
@@ -583,7 +595,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
               }}
               className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-base cursor-pointer"
             >
-              ဂိုဒေါင်လက်ကျန်သို့ ပေါင်းထည့်မည်
+              {t('confirm_receive')}
             </button>
           </div>
         </div>
@@ -598,7 +610,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="font-bold text-lg text-slate-900 flex items-center gap-2">
-                <Truck className="w-5 h-5 text-amber-500" /> ပစ္စည်းအသုတ်အသစ် ဖွင့်မည်
+                <Truck className="w-5 h-5 text-amber-500" /> {t('modal_new_batch_title')}
               </h3>
               <button
                 type="button"
@@ -610,7 +622,9 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">ပစ္စည်းရွေးပါ</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                {t('choose_product')}
+              </label>
               <select
                 value={nbProductId}
                 onChange={(e) => {
@@ -632,7 +646,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">
-                  အသုတ်အမည် (Round)
+                  {t('round_name_lbl')}
                 </label>
                 <input
                   type="text"
@@ -658,18 +672,20 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
 
             <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">အခြေအနေ</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">{t('status')}</label>
                 <select
                   value={nbStatus}
                   onChange={(e) => setNbStatus(e.target.value as 'ordered' | 'arrived')}
                   className="w-full h-11 px-2.5 rounded-xl border border-slate-300 text-sm bg-white font-semibold"
                 >
-                  <option value="ordered">မှာထားဆဲ</option>
-                  <option value="arrived">ရောက်ပြီး</option>
+                  <option value="ordered">{t('status_ordered')}</option>
+                  <option value="arrived">{t('status_arrived')}</option>
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">ဂိုဒေါင်</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  {t('warehouse')}
+                </label>
                 <select
                   value={nbWhId}
                   onChange={(e) => setNbWhId(e.target.value)}
@@ -683,7 +699,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">ရက်စွဲ</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">{t('date')}</label>
                 <input
                   type="date"
                   value={nbDate}
@@ -696,14 +712,14 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-xs font-bold text-slate-600">
-                  ဆိုဒ်အလိုက် အရေအတွက် ထည့်ပါ
+                  {t('enter_size_qtys')}
                 </label>
                 <span className="text-xs font-extrabold text-amber-700 mm-num">
-                  စုစုပေါင်း:{' '}
+                  {t('total')}:{' '}
                   {formatNumber(
                     Object.values(nbSizeQtys).reduce((s, v) => s + (Number(v) || 0), 0)
                   )}{' '}
-                  ရံ
+                  {t('pair_unit')}
                 </span>
               </div>
               <div className="grid grid-cols-5 gap-2">
@@ -728,10 +744,10 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">မှတ်ချက်</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">{t('notes')}</label>
               <input
                 type="text"
-                placeholder="ဥပမာ - 10th Batch 100 RMB"
+                placeholder={t('batch_note_ph')}
                 value={nbNotes}
                 onChange={(e) => setNbNotes(e.target.value)}
                 className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm"
@@ -742,7 +758,7 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
               type="submit"
               className="w-full py-3.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl text-base cursor-pointer"
             >
-              အသုတ်အသစ် သိမ်းဆည်းမည်
+              {t('save_new_batch')}
             </button>
           </form>
         </div>

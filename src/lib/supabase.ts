@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { AppStateData } from '../types';
+import { AppLanguage, AppStateData } from '../types';
 
 export const DEFAULT_SUPABASE_URL =
   (import.meta.env.VITE_SUPABASE_URL as string | undefined) || '';
@@ -52,13 +52,17 @@ function isMissingTableError(err: { code?: string; message?: string }): boolean 
 
 export async function testSupabaseConnection(
   url: string,
-  key: string
+  key: string,
+  lang: AppLanguage = 'my'
 ): Promise<{ ok: boolean; schemaMissing?: boolean; message: string }> {
   const client = getSupabaseClient(url, key);
   if (!client) {
     return {
       ok: false,
-      message: 'Supabase URL နှင့် Publishable Key ကို မှန်ကန်စွာ ထည့်သွင်းပေးပါ။',
+      message:
+        lang === 'en'
+          ? 'Please enter a valid Supabase Project URL and Publishable Key.'
+          : 'Supabase URL နှင့် Publishable Key ကို မှန်ကန်စွာ ထည့်သွင်းပေးပါ။',
     };
   }
   try {
@@ -69,16 +73,33 @@ export async function testSupabaseConnection(
           ok: false,
           schemaMissing: true,
           message:
-            'Supabase ချိတ်ဆက်မှုရသော်လည်း Table မရှိသေးပါ။ Supabase SQL Editor တွင် supabase/schema.sql ကို အရင် Run ပေးပါ။',
+            lang === 'en'
+              ? 'Connected to Supabase, but tables are missing. Please run supabase/schema.sql in Supabase SQL Editor first.'
+              : 'Supabase ချိတ်ဆက်မှုရသော်လည်း Table မရှိသေးပါ။ Supabase SQL Editor တွင် supabase/schema.sql ကို အရင် Run ပေးပါ။',
         };
       }
-      return { ok: false, message: `ချိတ်ဆက်မှုမအောင်မြင်ပါ: ${error.message}` };
+      return {
+        ok: false,
+        message:
+          lang === 'en'
+            ? `Connection failed: ${error.message}`
+            : `ချိတ်ဆက်မှုမအောင်မြင်ပါ: ${error.message}`,
+      };
     }
-    return { ok: true, message: 'Supabase Cloud နှင့် အောင်မြင်စွာ ချိတ်ဆက်ပြီးပါပြီ!' };
+    return {
+      ok: true,
+      message:
+        lang === 'en'
+          ? 'Connected to Supabase Cloud successfully!'
+          : 'Supabase Cloud နှင့် အောင်မြင်စွာ ချိတ်ဆက်ပြီးပါပြီ!',
+    };
   } catch (err) {
     return {
       ok: false,
-      message: `ချိတ်ဆက်မှု Error: ${err instanceof Error ? err.message : String(err)}`,
+      message:
+        lang === 'en'
+          ? `Connection error: ${err instanceof Error ? err.message : String(err)}`
+          : `ချိတ်ဆက်မှု Error: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
 }
@@ -102,11 +123,18 @@ export async function deleteRowFromSupabase(
  * Push current state to Supabase tables (Upsert)
  */
 export async function pushStateToSupabase(
-  state: AppStateData
+  state: AppStateData,
+  lang: AppLanguage = 'my'
 ): Promise<{ ok: boolean; schemaMissing?: boolean; message: string }> {
   const client = getSupabaseClient(state.settings.supabaseUrl, state.settings.supabaseAnonKey);
   if (!client) {
-    return { ok: false, message: 'Supabase URL / Key မထည့်ရသေးပါ။' };
+    return {
+      ok: false,
+      message:
+        lang === 'en'
+          ? 'Supabase URL / Key is not configured yet.'
+          : 'Supabase URL / Key မထည့်ရသေးပါ။',
+    };
   }
 
   try {
@@ -183,7 +211,10 @@ export async function pushStateToSupabase(
           return {
             ok: false,
             schemaMissing: true,
-            message: 'Supabase SQL Editor တွင် supabase/schema.sql ကို အရင် Run ပေးပါ။',
+            message:
+              lang === 'en'
+                ? 'Please run supabase/schema.sql in Supabase SQL Editor first.'
+                : 'Supabase SQL Editor တွင် supabase/schema.sql ကို အရင် Run ပေးပါ။',
           };
         }
         throw new Error(res.error.message);
@@ -366,12 +397,18 @@ export async function pushStateToSupabase(
 
     return {
       ok: true,
-      message: 'Data အားလုံးကို Supabase Cloud သို့ Sync ပို့ပြီးပါပြီ!',
+      message:
+        lang === 'en'
+          ? 'All data synced to Supabase Cloud successfully!'
+          : 'Data အားလုံးကို Supabase Cloud သို့ Sync ပို့ပြီးပါပြီ!',
     };
   } catch (err) {
     return {
       ok: false,
-      message: `Supabase Sync မအောင်မြင်ပါ: ${err instanceof Error ? err.message : String(err)}`,
+      message:
+        lang === 'en'
+          ? `Supabase sync failed: ${err instanceof Error ? err.message : String(err)}`
+          : `Supabase Sync မအောင်မြင်ပါ: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
 }
@@ -382,7 +419,8 @@ export async function pushStateToSupabase(
 export async function pullStateFromSupabase(
   url: string,
   key: string,
-  fallback: AppStateData
+  fallback: AppStateData,
+  lang: AppLanguage = 'my'
 ): Promise<{
   ok: boolean;
   empty?: boolean;
@@ -393,7 +431,13 @@ export async function pullStateFromSupabase(
   const { resolvedUrl, resolvedKey } = resolveSupabaseConfig(url, key);
   const client = getSupabaseClient(resolvedUrl, resolvedKey);
   if (!client) {
-    return { ok: false, message: 'Supabase URL / Key မရှိသေးပါ။' };
+    return {
+      ok: false,
+      message:
+        lang === 'en'
+          ? 'Supabase URL / Key is missing.'
+          : 'Supabase URL / Key မရှိသေးပါ။',
+    };
   }
 
   try {
@@ -436,7 +480,10 @@ export async function pullStateFromSupabase(
         return {
           ok: false,
           schemaMissing: true,
-          message: 'Supabase တွင် Table မရှိသေးပါ။ SQL Editor တွင် schema.sql ကို အရင် Run ပေးပါ။',
+          message:
+            lang === 'en'
+              ? 'Tables not found in Supabase. Please run supabase/schema.sql in SQL Editor first.'
+              : 'Supabase တွင် Table မရှိသေးပါ။ SQL Editor တွင် schema.sql ကို အရင် Run ပေးပါ။',
         };
       }
       throw new Error(batchesRes.error.message);
@@ -446,7 +493,10 @@ export async function pullStateFromSupabase(
       return {
         ok: false,
         empty: true,
-        message: 'Supabase တွင် Data မရှိသေးပါ။',
+        message:
+          lang === 'en'
+            ? 'No data in Supabase yet.'
+            : 'Supabase တွင် Data မရှိသေးပါ။',
       };
     }
 
@@ -474,6 +524,7 @@ export async function pullStateFromSupabase(
         ? {
             id: sRow.id,
             companyName: sRow.company_name,
+            language: (sRow.language === 'en' ? 'en' : fallback.settings.language || 'my'),
             costRoundingMode: sRow.cost_rounding_mode,
             defaultCurrency: 'MMK',
             lowStockThreshold: Number(sRow.low_stock_threshold || 15),
@@ -640,11 +691,21 @@ export async function pullStateFromSupabase(
       })),
     };
 
-    return { ok: true, data: pulled, message: 'Supabase Cloud မှ နောက်ဆုံး Data ဆွဲယူပြီးပါပြီ!' };
+    return {
+      ok: true,
+      data: pulled,
+      message:
+        lang === 'en'
+          ? 'Latest data pulled from Supabase Cloud!'
+          : 'Supabase Cloud မှ နောက်ဆုံး Data ဆွဲယူပြီးပါပြီ!',
+    };
   } catch (err) {
     return {
       ok: false,
-      message: `Data ဆွဲယူရာတွင် Error ဖြစ်နေသည်: ${err instanceof Error ? err.message : String(err)}`,
+      message:
+        lang === 'en'
+          ? `Pull error: ${err instanceof Error ? err.message : String(err)}`
+          : `Data ဆွဲယူရာတွင် Error ဖြစ်နေသည်: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
 }

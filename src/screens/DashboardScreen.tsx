@@ -25,7 +25,7 @@ interface Props {
 }
 
 export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
-  const { state, canViewCostProfit } = useAppStore();
+  const { state, t, canViewCostProfit } = useAppStore();
 
   const totalOnHand = state.stockBalances.reduce((s, b) => s + b.qtyOnHand, 0);
   const warehouseTotals = state.warehouses
@@ -40,7 +40,6 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
   const salesSummary = calculateSalesSummary(state.sales);
   const cashSummary = calculateCashSummary(state.cashTransactions);
 
-  // Low stock sizes for Vanguard Shoe
   const vanguardVariants = state.variants
     .filter((v) => v.productId === 'prod_vanguard')
     .sort((a, b) => a.sortOrder - b.sortOrder);
@@ -62,7 +61,7 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
 
   return (
     <div className="space-y-5">
-      {/* 3 Big Quick Action Buttons (Simplicity First) */}
+      {/* 3 Big Quick Action Buttons */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <button
           onClick={() => onNavigate('sales', 'new-sale')}
@@ -71,7 +70,7 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
           <span className="w-9 h-9 rounded-xl bg-slate-950/15 flex items-center justify-center">
             <Plus className="w-5 h-5 stroke-[2.5]" />
           </span>
-          <span>အရောင်းထည့်မည်</span>
+          <span>{t('qa_new_sale')}</span>
         </button>
 
         <button
@@ -81,7 +80,7 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
           <span className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center">
             <Truck className="w-5 h-5" />
           </span>
-          <span>ပစ္စည်းအဝင် / စရိတ်</span>
+          <span>{t('qa_new_batch')}</span>
         </button>
 
         {canViewCostProfit ? (
@@ -92,7 +91,7 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
             <span className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center">
               <Wallet className="w-5 h-5" />
             </span>
-            <span>ငွေအဝင် / ငွေအထွက်</span>
+            <span>{t('qa_new_cash')}</span>
           </button>
         ) : (
           <button
@@ -102,7 +101,7 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
             <span className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center">
               <Boxes className="w-5 h-5" />
             </span>
-            <span>ဂိုဒေါင်ပြောင်း / စစ်</span>
+            <span>{t('qa_transfer')}</span>
           </button>
         )}
       </div>
@@ -115,12 +114,12 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
           className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs hover:border-amber-400 transition cursor-pointer"
         >
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold text-slate-500">စုစုပေါင်း လက်ကျန်</span>
+            <span className="text-xs font-semibold text-slate-500">{t('kpi_total_stock')}</span>
             <Boxes className="w-5 h-5 text-amber-500" />
           </div>
           <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 mm-num">
             {formatNumber(totalOnHand)}
-            <span className="text-sm font-semibold text-slate-500 ml-1">ရံ</span>
+            <span className="text-sm font-semibold text-slate-500 ml-1">{t('pair_unit')}</span>
           </div>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {warehouseTotals.map((w) => (
@@ -140,14 +139,14 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
           className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs hover:border-rose-400 transition cursor-pointer"
         >
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold text-slate-500">ဖောက်သည် ရရန်ကျန်</span>
+            <span className="text-xs font-semibold text-slate-500">{t('kpi_unpaid')}</span>
             <Clock className="w-5 h-5 text-rose-500" />
           </div>
           <div className="text-base sm:text-xl lg:text-2xl font-extrabold text-rose-600 mm-num break-words leading-snug">
             {formatMmk(salesSummary.totalUnpaidMmk)}
           </div>
           <div className="mt-2 text-xs text-slate-500">
-            အကြွေးကျန် ဘောက်ချာ ({unpaidSales.length} စောင်)
+            {t('kpi_unpaid_count')} ({unpaidSales.length})
           </div>
         </div>
 
@@ -158,15 +157,13 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
             className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs hover:border-emerald-400 transition cursor-pointer"
           >
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold text-slate-500">လက်ရှိ ငွေလက်ကျန်</span>
+              <span className="text-xs font-semibold text-slate-500">{t('kpi_cash_balance')}</span>
               <Wallet className="w-5 h-5 text-emerald-600" />
             </div>
             <div className="text-base sm:text-xl lg:text-2xl font-extrabold text-emerald-700 mm-num break-words leading-snug">
               {formatMmk(cashSummary.availableBalance)}
             </div>
-            <div className="mt-2 text-xs text-slate-500">
-              Excel Sheet 2 ငွေလက်ကျန်နှင့် တူညီ
-            </div>
+            <div className="mt-2 text-xs text-slate-500">{t('kpi_cash_sub')}</div>
           </div>
         ) : (
           <div
@@ -174,15 +171,15 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
             className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs cursor-pointer"
           >
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold text-slate-500">မှတ်တမ်းတင် အရောင်း</span>
+              <span className="text-xs font-semibold text-slate-500">{t('kpi_recorded_sales')}</span>
               <ShoppingBag className="w-5 h-5 text-blue-600" />
             </div>
             <div className="text-2xl font-extrabold text-slate-900 mm-num">
               {formatNumber(salesSummary.totalQty)}
-              <span className="text-sm font-semibold text-slate-500 ml-1">ရံ</span>
+              <span className="text-sm font-semibold text-slate-500 ml-1">{t('pair_unit')}</span>
             </div>
             <div className="mt-2 text-xs text-slate-500">
-              စုစုပေါင်း {salesSummary.count} ဘောက်ချာ
+              {t('total')} {salesSummary.count} {t('voucher_unit')}
             </div>
           </div>
         )}
@@ -194,14 +191,14 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
             className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs hover:border-blue-400 transition cursor-pointer"
           >
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold text-slate-500">မှတ်တမ်းတင် အမြတ်</span>
+              <span className="text-xs font-semibold text-slate-500">{t('kpi_recorded_profit')}</span>
               <TrendingUp className="w-5 h-5 text-blue-600" />
             </div>
             <div className="text-base sm:text-xl lg:text-2xl font-extrabold text-blue-700 mm-num break-words leading-snug">
               {formatMmk(salesSummary.totalGrossProfitMmk)}
             </div>
             <div className="mt-2 text-xs text-slate-500 mm-num break-words">
-              အရောင်း: {formatMmk(salesSummary.totalSaleMmk)}
+              {t('kpi_sales_prefix')} {formatMmk(salesSummary.totalSaleMmk)}
             </div>
           </div>
         ) : (
@@ -210,16 +207,14 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
             className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs cursor-pointer"
           >
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold text-slate-500">မှာထားဆဲ အသုတ်</span>
+              <span className="text-xs font-semibold text-slate-500">{t('kpi_ordered_batches')}</span>
               <Truck className="w-5 h-5 text-amber-600" />
             </div>
             <div className="text-2xl font-extrabold text-slate-900 mm-num">
               {orderedBatches.length}
-              <span className="text-sm font-semibold text-slate-500 ml-1">သုတ်</span>
+              <span className="text-sm font-semibold text-slate-500 ml-1">{t('batch_unit')}</span>
             </div>
-            <div className="mt-2 text-xs text-slate-500">
-              ဂိုဒေါင်အဝင် စောင့်ဆိုင်းနေသည်
-            </div>
+            <div className="mt-2 text-xs text-slate-500">{t('kpi_waiting_arrival')}</div>
           </div>
         )}
       </div>
@@ -231,13 +226,13 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-slate-900 flex items-center gap-2">
               <WarehouseIcon className="w-5 h-5 text-amber-500" />
-              ဂိုဒေါင်အလိုက် လက်ကျန်အနှစ်ချုပ်
+              {t('wh_summary_title')}
             </h2>
             <button
               onClick={() => onNavigate('stock')}
               className="text-xs font-bold text-amber-600 hover:underline flex items-center gap-0.5 cursor-pointer"
             >
-              Size ဇယားကြည့် <ArrowUpRight className="w-3.5 h-3.5" />
+              {t('view_size_table')} <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
           </div>
 
@@ -247,10 +242,11 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
                 key={w.id}
                 className="bg-slate-50 border border-slate-200 rounded-xl p-3.5"
               >
-                <div className="text-xs text-slate-500 font-medium">{w.address || w.code}</div>
+                <div className="text-xs text-slate-500 font-medium">{w.code}</div>
                 <div className="font-bold text-slate-900 mt-0.5">{w.name}</div>
                 <div className="text-2xl font-extrabold text-amber-600 mt-1 mm-num">
-                  {formatNumber(w.qty)} <span className="text-xs text-slate-500">ရံ</span>
+                  {formatNumber(w.qty)}{' '}
+                  <span className="text-xs text-slate-500">{t('pair_unit')}</span>
                 </div>
               </div>
             ))}
@@ -260,7 +256,7 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5">
               <div className="flex items-center gap-2 text-amber-900 font-bold text-sm mb-2">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                လက်ကျန်နည်းနေသော ဆိုဒ်များ (≤ {state.settings.lowStockThreshold} ရံ)
+                {t('low_stock_title')} (≤ {state.settings.lowStockThreshold} {t('pair_unit')})
               </div>
               <div className="flex flex-wrap gap-2">
                 {lowStockSizes.map((item) => (
@@ -272,7 +268,7 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
                         : 'bg-amber-100 text-amber-800 border border-amber-300'
                     }`}
                   >
-                    Size {item.size}: {item.qty} ရံ
+                    Size {item.size}: {item.qty} {t('pair_unit')}
                   </span>
                 ))}
               </div>
@@ -283,34 +279,34 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
             <div className="bg-blue-50 border border-blue-200 rounded-xl p-3.5 flex items-center justify-between gap-3">
               <div>
                 <div className="text-sm font-bold text-blue-900">
-                  မှာထားဆဲ ပစ္စည်းအသုတ် ({orderedBatches[0].roundLabel})
+                  {t('ordered_batch_alert')} ({orderedBatches[0].roundLabel})
                 </div>
                 <div className="text-xs text-blue-700 mt-0.5 mm-num">
-                  {formatNumber(orderedBatches[0].totalOrderedQty)} ရံ — ဂိုဒေါင်ရောက်လျှင် တစ်ချက်နှိပ် လက်ခံနိုင်သည်
+                  {formatNumber(orderedBatches[0].totalOrderedQty)} {t('pair_unit')} — {t('ordered_batch_desc')}
                 </div>
               </div>
               <button
                 onClick={() => onNavigate('batches')}
                 className="px-3 py-2 bg-blue-600 text-white text-xs font-bold rounded-xl shrink-0 cursor-pointer"
               >
-                ကြည့်မည်
+                {t('view_btn')}
               </button>
             </div>
           )}
         </div>
 
-        {/* Unpaid Sales & Recent Invoices */}
+        {/* Recent Sales */}
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-slate-900 flex items-center gap-2">
               <ShoppingBag className="w-5 h-5 text-emerald-600" />
-              နောက်ဆုံး အရောင်းများ
+              {t('recent_sales_title')}
             </h2>
             <button
               onClick={() => onNavigate('sales')}
               className="text-xs font-bold text-amber-600 hover:underline flex items-center gap-0.5 cursor-pointer"
             >
-              အားလုံးကြည့် <ArrowUpRight className="w-3.5 h-3.5" />
+              {t('view_all')} <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
           </div>
 
@@ -326,7 +322,7 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
                     {s.customerName}
                   </div>
                   <div className="text-xs text-slate-500 mm-num">
-                    #{s.invoiceNo} • {s.saleDate} • {formatNumber(s.totalQty)} ရံ
+                    #{s.invoiceNo} • {s.saleDate} • {formatNumber(s.totalQty)} {t('pair_unit')}
                   </div>
                 </div>
                 <div className="text-right shrink-0">
@@ -335,11 +331,11 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
                   </div>
                   {s.unpaidMmk > 0 ? (
                     <span className="inline-block text-[11px] font-bold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full mm-num">
-                      ကျန် {formatMmk(s.unpaidMmk)}
+                      {t('remaining_short')} {formatMmk(s.unpaidMmk)}
                     </span>
                   ) : (
                     <span className="inline-block text-[11px] font-semibold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">
-                      {s.docType === 'sample' ? 'Sample' : 'ရှင်းပြီး'}
+                      {s.docType === 'sample' ? 'Sample' : t('paid_cleared')}
                     </span>
                   )}
                 </div>

@@ -1,10 +1,13 @@
 export type CostRoundingMode = 'exact_2' | 'exact_int' | 'round_up_100';
 
+export type AppLanguage = 'my' | 'en';
+
 export type StaffRole = 'owner' | 'manager' | 'sales' | 'warehouse';
 
 export interface AppSettings {
   id: string;
   companyName: string;
+  language: AppLanguage;
   costRoundingMode: CostRoundingMode;
   defaultCurrency: 'MMK';
   lowStockThreshold: number;

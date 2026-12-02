@@ -10,17 +10,41 @@ import { CashBookScreen } from './screens/CashBookScreen';
 import { ContactsScreen } from './screens/ContactsScreen';
 import { ReportsScreen } from './screens/ReportsScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
+import { DownloadScreen } from './screens/DownloadScreen';
+
+function isDownloadPath(): boolean {
+  const clean = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  return clean === '/download';
+}
 
 function AppShell() {
   const { canViewCostProfit } = useAppStore();
+  const [showDownloadPage, setShowDownloadPage] = useState<boolean>(isDownloadPath);
   const [activeScreen, setActiveScreen] = useState<ScreenId>('dashboard');
   const [pendingAction, setPendingAction] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    const onPop = () => setShowDownloadPage(isDownloadPath());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   useEffect(() => {
     if (!canViewCostProfit && activeScreen === 'cashbook') {
       setActiveScreen('dashboard');
     }
   }, [canViewCostProfit, activeScreen]);
+
+  if (showDownloadPage) {
+    return (
+      <DownloadScreen
+        onOpenWebApp={() => {
+          window.history.pushState({}, '', '/');
+          setShowDownloadPage(false);
+        }}
+      />
+    );
+  }
 
   const handleNavigate = (screen: ScreenId, action?: string) => {
     setActiveScreen(screen);

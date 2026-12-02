@@ -15,27 +15,29 @@ import {
   ShieldCheck,
   UserCheck,
   Smartphone,
+  Globe,
 } from 'lucide-react';
 import { ScreenId } from '../types';
 import { useAppStore } from '../store/AppStore';
+import { TranslationKey } from '../i18n/translations';
 
 interface NavItem {
   id: ScreenId;
-  label: string;
-  shortLabel: string;
+  labelKey: TranslationKey;
+  shortKey: TranslationKey;
   icon: React.FC<{ className?: string }>;
   ownerOnly?: boolean;
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { id: 'dashboard', label: 'ပင်မစာမျက်နှာ', shortLabel: 'ပင်မ', icon: LayoutDashboard },
-  { id: 'stock', label: 'ပစ္စည်းလက်ကျန်', shortLabel: 'လက်ကျန်', icon: Boxes },
-  { id: 'sales', label: 'အရောင်း / ဘောက်ချာ', shortLabel: 'အရောင်း', icon: ShoppingBag },
-  { id: 'batches', label: 'ပစ္စည်းအဝင် / စရိတ်', shortLabel: 'အဝင်', icon: Truck },
-  { id: 'cashbook', label: 'ငွေစာရင်း (Cash)', shortLabel: 'ငွေစာရင်း', icon: Wallet, ownerOnly: true },
-  { id: 'contacts', label: 'ဖောက်သည် / တင်ဒါ', shortLabel: 'ဖောက်သည်', icon: Users },
-  { id: 'reports', label: 'အစီရင်ခံစာ', shortLabel: 'အစီရင်ခံ', icon: BarChart3 },
-  { id: 'settings', label: 'ဆက်တင်', shortLabel: 'ဆက်တင်', icon: Settings },
+  { id: 'dashboard', labelKey: 'nav_dashboard', shortKey: 'nav_dashboard_short', icon: LayoutDashboard },
+  { id: 'stock', labelKey: 'nav_stock', shortKey: 'nav_stock_short', icon: Boxes },
+  { id: 'sales', labelKey: 'nav_sales', shortKey: 'nav_sales_short', icon: ShoppingBag },
+  { id: 'batches', labelKey: 'nav_batches', shortKey: 'nav_batches_short', icon: Truck },
+  { id: 'cashbook', labelKey: 'nav_cashbook', shortKey: 'nav_cashbook_short', icon: Wallet, ownerOnly: true },
+  { id: 'contacts', labelKey: 'nav_contacts', shortKey: 'nav_contacts_short', icon: Users },
+  { id: 'reports', labelKey: 'nav_reports', shortKey: 'nav_reports_short', icon: BarChart3 },
+  { id: 'settings', labelKey: 'nav_settings', shortKey: 'nav_settings_short', icon: Settings },
 ];
 
 interface Props {
@@ -45,7 +47,16 @@ interface Props {
 }
 
 export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children }) => {
-  const { state, activeUser, canViewCostProfit, syncStatus, toastMessage } = useAppStore();
+  const {
+    state,
+    lang,
+    t,
+    activeUser,
+    canViewCostProfit,
+    syncStatus,
+    toastMessage,
+    updateSettings,
+  } = useAppStore();
   const [moreOpen, setMoreOpen] = useState(false);
 
   const visibleNav = NAV_ITEMS.filter((item) => !item.ownerOnly || canViewCostProfit);
@@ -56,6 +67,12 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
     (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } })
       .Capacitor?.isNativePlatform?.()
   );
+
+  const toggleLanguage = () => {
+    updateSettings({ language: lang === 'my' ? 'en' : 'my' });
+  };
+
+  const activeNav = NAV_ITEMS.find((i) => i.id === activeScreen);
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row">
@@ -68,7 +85,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
           <div className="min-w-0">
             <div className="font-bold text-base truncate text-white">MYSafety</div>
             <div className="text-xs text-slate-400 truncate">
-              {state.settings.isStaging ? 'Staging • Excel Data' : 'Production Cloud'}
+              {state.settings.isStaging ? t('staging_badge') : t('cloud_badge')}
             </div>
           </div>
         </div>
@@ -88,7 +105,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
                 }`}
               >
                 <Icon className="w-5 h-5 shrink-0" />
-                <span className="truncate">{item.label}</span>
+                <span className="truncate">{t(item.labelKey)}</span>
               </button>
             );
           })}
@@ -100,7 +117,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
             <div className="min-w-0 flex-1">
               <div className="font-semibold truncate">{activeUser.name}</div>
               <div className="text-[11px] text-slate-400">
-                {canViewCostProfit ? 'ဝယ်ဈေး/အမြတ် မြင်ခွင့်ရှိ' : 'ဂိုဒေါင်/အရောင်းသာ'}
+                {canViewCostProfit ? t('perm_can_view_cost') : t('perm_wh_sales_only')}
               </div>
             </div>
           </div>
@@ -115,9 +132,13 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
               ) : (
                 <CloudOff className="w-3.5 h-3.5 text-amber-400" />
               )}
-              {syncStatus === 'connected' ? 'Supabase ချိတ်ပြီး' : 'Staging (Local)'}
+              {syncStatus === 'connected'
+                ? t('supabase_connected')
+                : syncStatus === 'syncing'
+                ? t('syncing')
+                : t('staging_local')}
             </span>
-            <span className="text-amber-400 font-semibold">ပြင်ရန်</span>
+            <span className="text-amber-400 font-semibold">{t('edit_btn')}</span>
           </button>
 
           {!isNativeApp && (
@@ -126,7 +147,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
               className="w-full flex items-center justify-center gap-1.5 text-xs px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition"
             >
               <Smartphone className="w-3.5 h-3.5" />
-              Android App (Safety.apk)
+              {t('download_apk_short')}
             </a>
           )}
         </div>
@@ -135,14 +156,14 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 lg:pl-64 flex flex-col min-h-screen">
         {/* Top Header */}
-        <header className="sticky top-0 z-30 bg-slate-900 text-white lg:bg-white lg:text-slate-900 border-b border-slate-800 lg:border-slate-200 px-4 py-3 flex items-center justify-between gap-3 no-print">
+        <header className="sticky top-0 z-30 bg-slate-900 text-white lg:bg-white lg:text-slate-900 border-b border-slate-800 lg:border-slate-200 px-4 py-3 flex items-center justify-between gap-2.5 no-print">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="lg:hidden w-8 h-8 rounded-lg bg-amber-500 text-slate-950 flex items-center justify-center shrink-0">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <h1 className="font-bold text-base lg:text-lg truncate">
-                {NAV_ITEMS.find((i) => i.id === activeScreen)?.label || 'MYSafety'}
+                {activeNav ? t(activeNav.labelKey) : 'MYSafety'}
               </h1>
               <p className="text-[11px] text-slate-300 lg:text-slate-500 truncate">
                 {state.settings.companyName}
@@ -151,8 +172,18 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {/* Quick 1-Tap Language Switcher (မြန်မာ / EN) */}
+            <button
+              onClick={toggleLanguage}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold bg-slate-800 lg:bg-slate-100 text-amber-300 lg:text-slate-800 border border-slate-700 lg:border-slate-200 hover:border-amber-500 transition cursor-pointer"
+              title="Switch Language (Myanmar / English)"
+            >
+              <Globe className="w-3.5 h-3.5 text-amber-500" />
+              <span>{lang === 'my' ? 'EN' : 'မြန်မာ'}</span>
+            </button>
+
             <span
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold ${
+              className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold ${
                 syncStatus === 'connected'
                   ? 'bg-emerald-500/20 text-emerald-300 lg:bg-emerald-100 lg:text-emerald-800'
                   : 'bg-amber-500/20 text-amber-300 lg:bg-amber-100 lg:text-amber-800'
@@ -171,8 +202,8 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
 
             <button
               onClick={() => onNavigate('settings')}
-              className="hidden sm:inline-flex items-center gap-1.5 text-xs bg-slate-800 lg:bg-slate-100 text-slate-200 lg:text-slate-700 px-3 py-1.5 rounded-full font-medium hover:opacity-90 cursor-pointer"
-              title="ဝန်ထမ်းအကောင့်ပြောင်းရန်"
+              className="hidden md:inline-flex items-center gap-1.5 text-xs bg-slate-800 lg:bg-slate-100 text-slate-200 lg:text-slate-700 px-3 py-1.5 rounded-full font-medium hover:opacity-90 cursor-pointer"
+              title={t('switch_account_title')}
             >
               <UserCheck className="w-3.5 h-3.5 text-amber-500" />
               <span className="max-w-[130px] truncate">{activeUser.name}</span>
@@ -204,7 +235,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
                 }`}
               >
                 <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.5]' : ''}`} />
-                <span className="text-[11px] leading-tight">{item.shortLabel}</span>
+                <span className="text-[11px] leading-tight">{t(item.shortKey)}</span>
               </button>
             );
           })}
@@ -217,7 +248,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
             }`}
           >
             {moreOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-            <span className="text-[11px] leading-tight">အခြား</span>
+            <span className="text-[11px] leading-tight">{t('nav_more')}</span>
           </button>
         </div>
       </nav>
@@ -233,7 +264,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
-              <div className="text-sm font-bold text-slate-800">အခြား စာမျက်နှာများ</div>
+              <div className="text-sm font-bold text-slate-800">{t('more_pages')}</div>
               <div className="text-xs text-slate-500">{activeUser.name}</div>
             </div>
             <div className="grid grid-cols-2 gap-2.5">
@@ -254,7 +285,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
                     }`}
                   >
                     <Icon className="w-5 h-5 shrink-0 text-amber-600" />
-                    <span className="text-sm">{item.label}</span>
+                    <span className="text-sm">{t(item.labelKey)}</span>
                   </button>
                 );
               })}
@@ -265,7 +296,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
                 className="mt-3 w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-600 text-white font-bold text-sm"
               >
                 <Smartphone className="w-4 h-4" />
-                Android App (Safety.apk) ဒေါင်းလုဒ်ဆွဲမည်
+                {t('download_apk_long')}
               </a>
             )}
           </div>

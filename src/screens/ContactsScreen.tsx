@@ -13,32 +13,33 @@ import {
 import { ContactChannel, ContactType, RfqInstallationStatus } from '../types';
 import { useAppStore } from '../store/AppStore';
 import { formatMmk, todayIso } from '../lib/calculations';
+import { RFQ_STATUS_I18N } from '../i18n/translations';
 
-const RFQ_STATUS_LABELS: Record<RfqInstallationStatus, { label: string; color: string }> = {
-  quoting: { label: 'ဈေးတွက်ဆဲ', color: 'bg-slate-200 text-slate-800' },
-  submitted: { label: 'တင်သွင်းပြီး', color: 'bg-blue-100 text-blue-800' },
-  awarded: { label: 'တင်ဒါအောင်ပြီး', color: 'bg-emerald-100 text-emerald-800' },
-  site_survey: { label: 'Site စစ်ဆေးဆဲ', color: 'bg-amber-100 text-amber-800' },
-  installing: { label: 'တပ်ဆင်နေဆဲ', color: 'bg-purple-100 text-purple-800' },
-  handed_over: { label: 'လွှဲပြောင်းပြီး', color: 'bg-emerald-600 text-white' },
-  lost: { label: 'မရရှိပါ', color: 'bg-rose-100 text-rose-700' },
+const RFQ_STATUS_COLORS: Record<RfqInstallationStatus, string> = {
+  quoting: 'bg-slate-200 text-slate-800',
+  submitted: 'bg-blue-100 text-blue-800',
+  awarded: 'bg-emerald-100 text-emerald-800',
+  site_survey: 'bg-amber-100 text-amber-800',
+  installing: 'bg-purple-100 text-purple-800',
+  handed_over: 'bg-emerald-600 text-white',
+  lost: 'bg-rose-100 text-rose-700',
 };
 
 export const ContactsScreen: React.FC = () => {
-  const { state, addContact, addRfqProject, updateRfqProject } = useAppStore();
+  const { state, lang, t, addContact, addRfqProject, updateRfqProject } = useAppStore();
+  const rfqStatusLabels = RFQ_STATUS_I18N[lang];
+
   const [tab, setTab] = useState<'contacts' | 'rfq'>('contacts');
   const [search, setSearch] = useState('');
 
-  // New Contact modal
   const [contactOpen, setContactOpen] = useState(false);
   const [cName, setCName] = useState('');
   const [cPhone, setCPhone] = useState('');
   const [cType, setCType] = useState<ContactType>('customer');
-  const [cChannel, setCChannel] = useState<ContactChannel>('wholesale');
+  const [cChannel] = useState<ContactChannel>('wholesale');
   const [cAddress, setCAddress] = useState('');
   const [cNotes, setCNotes] = useState('');
 
-  // New RFQ modal
   const [rfqOpen, setRfqOpen] = useState(false);
   const [rQuoteNo, setRQuoteNo] = useState('QO26120001');
   const [rRef, setRRef] = useState('');
@@ -108,7 +109,7 @@ export const ContactsScreen: React.FC = () => {
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Users className="w-4 h-4" /> ဖောက်သည် / ရောင်းသူ
+            <Users className="w-4 h-4" /> {t('tab_contacts')}
           </button>
           <button
             onClick={() => setTab('rfq')}
@@ -118,7 +119,7 @@ export const ContactsScreen: React.FC = () => {
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Briefcase className="w-4 h-4" /> B2B တင်ဒါ (RFQ & တပ်ဆင်မှု)
+            <Briefcase className="w-4 h-4" /> {t('tab_rfq')}
           </button>
         </div>
 
@@ -127,14 +128,14 @@ export const ContactsScreen: React.FC = () => {
             onClick={() => setContactOpen(true)}
             className="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-sm rounded-xl flex items-center gap-1.5 cursor-pointer"
           >
-            <Plus className="w-4 h-4 stroke-[2.5]" /> အသစ်ထည့်မည်
+            <Plus className="w-4 h-4 stroke-[2.5]" /> {t('btn_add_new')}
           </button>
         ) : (
           <button
             onClick={() => setRfqOpen(true)}
             className="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-sm rounded-xl flex items-center gap-1.5 cursor-pointer"
           >
-            <Plus className="w-4 h-4 stroke-[2.5]" /> တင်ဒါ (RFQ) အသစ်ထည့်
+            <Plus className="w-4 h-4 stroke-[2.5]" /> {t('btn_add_rfq')}
           </button>
         )}
       </div>
@@ -145,7 +146,7 @@ export const ContactsScreen: React.FC = () => {
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="အမည် သို့မဟုတ် ဖုန်းနံပါတ် ရှာရန်..."
+              placeholder={t('search_contact_ph')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full h-11 pl-10 pr-4 bg-white rounded-xl border border-slate-200 text-sm"
@@ -169,7 +170,11 @@ export const ContactsScreen: React.FC = () => {
                     <div>
                       <div className="font-bold text-slate-900">{c.name}</div>
                       <div className="text-xs text-slate-500 mt-0.5">
-                        {c.contactType === 'supplier' ? 'ရောင်းသူ (Supplier)' : 'ဖောက်သည် (Customer)'}{' '}
+                        {c.contactType === 'supplier'
+                          ? t('type_supplier')
+                          : c.contactType === 'both'
+                          ? t('type_both')
+                          : t('type_customer')}{' '}
                         {c.address ? `• ${c.address}` : ''}
                       </div>
                     </div>
@@ -186,14 +191,15 @@ export const ContactsScreen: React.FC = () => {
                   {c.contactType !== 'supplier' && (
                     <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
                       <span className="text-slate-600 mm-num">
-                        ဝယ်ဖူးငွေ: <strong className="text-slate-900">{formatMmk(totalBought)}</strong>
+                        {t('total_bought_lbl')}{' '}
+                        <strong className="text-slate-900">{formatMmk(totalBought)}</strong>
                       </span>
                       {totalUnpaid > 0 ? (
                         <span className="font-bold text-rose-600 mm-num">
-                          ရရန်ကျန်: {formatMmk(totalUnpaid)}
+                          {t('unpaid_lbl')} {formatMmk(totalUnpaid)}
                         </span>
                       ) : (
-                        <span className="text-emerald-700 font-semibold">အကြွေးကင်း</span>
+                        <span className="text-emerald-700 font-semibold">{t('no_debt_lbl')}</span>
                       )}
                     </div>
                   )}
@@ -203,10 +209,10 @@ export const ContactsScreen: React.FC = () => {
           </div>
         </>
       ) : (
-        /* B2B RFQ & Site Installation Projects (Odoo W02) */
         <div className="space-y-3">
           {state.rfqProjects.map((r) => {
-            const st = RFQ_STATUS_LABELS[r.installationStatus];
+            const stColor = RFQ_STATUS_COLORS[r.installationStatus];
+            const stLabel = rfqStatusLabels[r.installationStatus];
             return (
               <div
                 key={r.id}
@@ -221,8 +227,8 @@ export const ContactsScreen: React.FC = () => {
                       <span className="text-xs font-mono bg-slate-100 text-slate-800 px-2 py-0.5 rounded-md font-bold">
                         {r.quoteNo} (Rev {r.revisionNo})
                       </span>
-                      <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${st.color}`}>
-                        {st.label}
+                      <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${stColor}`}>
+                        {stLabel}
                       </span>
                     </div>
                     <div className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-3">
@@ -236,7 +242,7 @@ export const ContactsScreen: React.FC = () => {
                   </div>
 
                   <div className="text-right">
-                    <div className="text-xs text-slate-500">ခန့်မှန်းတန်ဖိုး</div>
+                    <div className="text-xs text-slate-500">{t('est_value_lbl')}</div>
                     <div className="font-extrabold text-base text-slate-900 mm-num">
                       {formatMmk(r.estimatedAmountMmk)}
                     </div>
@@ -258,7 +264,7 @@ export const ContactsScreen: React.FC = () => {
                       }`}
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      Annex 4: {r.annexReady ? 'ပြည့်စုံပြီး' : 'ကျန်သေးသည်'}
+                      Annex 4: {r.annexReady ? t('ready_lbl') : t('pending_lbl')}
                     </button>
                     <button
                       onClick={() =>
@@ -271,7 +277,7 @@ export const ContactsScreen: React.FC = () => {
                       }`}
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      Datasheet: {r.datasheetReady ? 'ပြည့်စုံပြီး' : 'ကျန်သေးသည်'}
+                      Datasheet: {r.datasheetReady ? t('ready_lbl') : t('pending_lbl')}
                     </button>
                   </div>
 
@@ -284,9 +290,9 @@ export const ContactsScreen: React.FC = () => {
                     }
                     className="h-9 px-3 rounded-xl border border-slate-300 text-xs font-bold bg-white"
                   >
-                    {Object.entries(RFQ_STATUS_LABELS).map(([k, v]) => (
+                    {Object.entries(rfqStatusLabels).map(([k, lbl]) => (
                       <option key={k} value={k}>
-                        အခြေအနေ: {v.label}
+                        {t('status_prefix')} {lbl}
                       </option>
                     ))}
                   </select>
@@ -305,7 +311,7 @@ export const ContactsScreen: React.FC = () => {
             className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 space-y-3.5 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="font-bold text-lg text-slate-900">ဖောက်သည် / ရောင်းသူ အသစ်ထည့်</h3>
+              <h3 className="font-bold text-lg text-slate-900">{t('modal_add_contact')}</h3>
               <button
                 type="button"
                 onClick={() => setContactOpen(false)}
@@ -315,7 +321,9 @@ export const ContactsScreen: React.FC = () => {
               </button>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">အမည်</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                {t('name_lbl')}
+              </label>
               <input
                 type="text"
                 required
@@ -326,7 +334,9 @@ export const ContactsScreen: React.FC = () => {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">ဖုန်းနံပါတ်</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  {t('phone_lbl')}
+                </label>
                 <input
                   type="text"
                   value={cPhone}
@@ -335,20 +345,24 @@ export const ContactsScreen: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">အမျိုးအစား</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  {t('category_lbl')}
+                </label>
                 <select
                   value={cType}
                   onChange={(e) => setCType(e.target.value as ContactType)}
                   className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm bg-white"
                 >
-                  <option value="customer">ဖောက်သည်</option>
-                  <option value="supplier">ရောင်းသူ (Supplier)</option>
-                  <option value="both">နှစ်မျိုးလုံး</option>
+                  <option value="customer">{t('type_customer')}</option>
+                  <option value="supplier">{t('type_supplier')}</option>
+                  <option value="both">{t('type_both')}</option>
                 </select>
               </div>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">လိပ်စာ</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                {t('address_lbl')}
+              </label>
               <input
                 type="text"
                 value={cAddress}
@@ -357,7 +371,7 @@ export const ContactsScreen: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">မှတ်ချက်</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">{t('notes')}</label>
               <input
                 type="text"
                 value={cNotes}
@@ -369,7 +383,7 @@ export const ContactsScreen: React.FC = () => {
               type="submit"
               className="w-full py-3.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl cursor-pointer"
             >
-              သိမ်းဆည်းမည်
+              {t('save')}
             </button>
           </form>
         </div>
@@ -383,7 +397,7 @@ export const ContactsScreen: React.FC = () => {
             className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 space-y-3.5 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="font-bold text-lg text-slate-900">B2B တင်ဒါ (RFQ) အသစ်ထည့်</h3>
+              <h3 className="font-bold text-lg text-slate-900">{t('modal_add_rfq')}</h3>
               <button
                 type="button"
                 onClick={() => setRfqOpen(false)}
@@ -414,7 +428,9 @@ export const ContactsScreen: React.FC = () => {
               </div>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">အဖွဲ့အစည်း / ဖောက်သည်</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                {t('org_customer_lbl')}
+              </label>
               <input
                 type="text"
                 required
@@ -425,7 +441,9 @@ export const ContactsScreen: React.FC = () => {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">ပို့ဆောင်/တပ်ဆင်နေရာ</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  {t('delivery_site_lbl')}
+                </label>
                 <input
                   type="text"
                   required
@@ -435,7 +453,9 @@ export const ContactsScreen: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">ခန့်မှန်းတန်ဖိုး (MMK)</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  {t('est_mmk_lbl')}
+                </label>
                 <input
                   type="number"
                   value={rAmount}
@@ -445,7 +465,9 @@ export const ContactsScreen: React.FC = () => {
               </div>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">ပစ္စည်းနှင့် တပ်ဆင်မှုအသေးစိတ်</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                {t('scope_lbl')}
+              </label>
               <textarea
                 rows={3}
                 required
@@ -458,7 +480,7 @@ export const ContactsScreen: React.FC = () => {
               type="submit"
               className="w-full py-3.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl cursor-pointer"
             >
-              RFQ မှတ်တမ်းတင်မည်
+              {t('save_rfq_btn')}
             </button>
           </form>
         </div>

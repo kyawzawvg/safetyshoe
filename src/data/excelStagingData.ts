@@ -894,6 +894,7 @@ export function createExcelStagingState(): AppStateData {
     settings: {
       id: 'default',
       companyName: 'MYSafety / Vanguard Safety Shoes',
+      language: 'my',
       costRoundingMode: 'round_up_100',
       defaultCurrency: 'MMK',
       lowStockThreshold: 15,

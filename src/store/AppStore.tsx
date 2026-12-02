@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
 import {
+  AppLanguage,
   AppSettings,
   AppStateData,
   Batch,
@@ -31,6 +32,7 @@ import {
   pushStateToSupabase,
   testSupabaseConnection,
 } from '../lib/supabase';
+import { translate, TranslationKey } from '../i18n/translations';
 
 const STORAGE_KEY = 'mysafety_app_state_v1';
 const USER_KEY = 'mysafety_active_user_v1';
@@ -77,6 +79,8 @@ export interface NewBatchPayload {
 
 export interface AppContextValue {
   state: AppStateData;
+  lang: AppLanguage;
+  t: (key: TranslationKey) => string;
   activeUser: StaffUser;
   canViewCostProfit: boolean;
   syncStatus: 'local' | 'connected' | 'syncing' | 'error';
@@ -147,6 +151,9 @@ function loadInitialState(): AppStateData {
         }
         if (!parsed.settings.supabaseAnonKey && DEFAULT_SUPABASE_KEY) {
           parsed.settings.supabaseAnonKey = DEFAULT_SUPABASE_KEY;
+        }
+        if (!parsed.settings.language) {
+          parsed.settings.language = 'my';
         }
         return parsed;
       }
@@ -265,6 +272,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return () => clearTimeout(timer);
   }, [state]);
+
+  const lang: AppLanguage = state.settings.language || 'my';
+  const t = useCallback((key: TranslationKey) => translate(lang, key), [lang]);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.title =
+      lang === 'en'
+        ? 'MYSafety — Stock, Sales & Cash Book'
+        : 'MYSafety — ပစ္စည်း၊ အရောင်းနှင့် ငွေစာရင်း';
+  }, [lang]);
 
   const activeUser =
     state.staffUsers.find((u) => u.id === activeUserId) || state.staffUsers[0];
@@ -460,12 +478,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       showToast(
         payload.docType === 'quotation'
-          ? `ဈေးနှုန်းတင်ပြချက် ${invoiceNo} သိမ်းပြီးပါပြီ`
+          ? lang === 'en'
+            ? `Quotation ${invoiceNo} saved`
+            : `ဈေးနှုန်းတင်ပြချက် ${invoiceNo} သိမ်းပြီးပါပြီ`
+          : lang === 'en'
+          ? `Voucher #${invoiceNo} (${totalQty} prs) saved`
           : `ဘောက်ချာ #${invoiceNo} (${totalQty} ရံ) သိမ်းပြီးပါပြီ`
       );
       return newSale;
     },
-    [state, activeUser, showToast]
+    [state, activeUser, showToast, lang]
   );
 
   const collectSalePayment = useCallback(
@@ -505,9 +527,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           cashTransactions: [cashEntry, ...prev.cashTransactions],
         };
       });
-      showToast('ငွေလက်ခံမှု မှတ်တမ်းတင်ပြီးပါပြီ');
+      showToast(t('toast_pay_recorded'));
     },
-    [activeUser, showToast]
+    [activeUser, showToast, t]
   );
 
   const returnSaleItem = useCallback(
@@ -588,9 +610,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           stockMovements: [retMove, ...prev.stockMovements],
         };
       });
-      showToast('ပစ္စည်းပြန်အပ်မှု လက်ခံပြီး ဂိုဒေါင်လက်ကျန် ပြန်တိုးပြီးပါပြီ');
+      showToast(t('toast_return_done'));
     },
-    [activeUser, showToast]
+    [activeUser, showToast, t]
   );
 
   const convertQuoteToSale = useCallback(
@@ -645,9 +667,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           stockMovements: [...newMoves, ...prev.stockMovements],
         };
       });
-      showToast('ဈေးနှုန်းတင်ပြချက်ကို အရောင်းအဖြစ် အတည်ပြုပြီး လက်ကျန်နှုတ်ပြီးပါပြီ');
+      showToast(t('toast_quote_confirmed'));
     },
-    [activeUser, showToast]
+    [activeUser, showToast, t]
   );
 
   const createBatch = useCallback(
@@ -734,10 +756,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       });
 
-      showToast(`အသုတ်အသစ် ${newBatch.batchCode} (${totalQty} ရံ) သိမ်းပြီးပါပြီ`);
+      showToast(
+        lang === 'en'
+          ? `New batch ${newBatch.batchCode} (${totalQty} prs) saved`
+          : `အသုတ်အသစ် ${newBatch.batchCode} (${totalQty} ရံ) သိမ်းပြီးပါပြီ`
+      );
       return newBatch;
     },
-    [activeUser, showToast]
+    [activeUser, showToast, lang]
   );
 
   const receiveBatchStock = useCallback(
@@ -799,9 +825,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           stockMovements: [...newMoves, ...prev.stockMovements],
         };
       });
-      showToast('ပစ္စည်းအဝင် လက်ခံပြီး ဂိုဒေါင်လက်ကျန် တိုးပြီးပါပြီ!');
+      showToast(t('toast_batch_received'));
     },
-    [activeUser, showToast]
+    [activeUser, showToast, t]
   );
 
   const addBatchCost = useCallback(
@@ -832,9 +858,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           cashTransactions: nextCash,
         };
       });
-      showToast('ကုန်ကျစရိတ်ထည့်ပြီး ၁ ရံကျသင့်ဈေး အလိုအလျောက် ပြန်တွက်ပြီးပါပြီ');
+      showToast(t('toast_cost_added'));
     },
-    [activeUser, showToast]
+    [activeUser, showToast, t]
   );
 
   const deleteBatchCost = useCallback(
@@ -851,9 +877,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           stateRef.current.settings.supabaseAnonKey
         );
       }
-      showToast('ကုန်ကျစရိတ် စာရင်းဖျက်ပြီးပါပြီ');
+      showToast(t('toast_cost_deleted'));
     },
-    [showToast]
+    [showToast, t]
   );
 
   const transferStock = useCallback(
@@ -866,10 +892,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       note: string;
     }) => {
       if (params.fromWarehouseId === params.toWarehouseId) {
-        return { ok: false, message: 'ဂိုဒေါင်အတူတူ ပြောင်း၍မရပါ။' };
+        return { ok: false, message: t('err_same_wh') };
       }
       if (params.qty <= 0) {
-        return { ok: false, message: 'အရေအတွက် မှန်ကန်စွာ ထည့်ပါ။' };
+        return { ok: false, message: t('err_invalid_qty') };
       }
       const existing = state.stockBalances.find(
         (b) =>
@@ -880,7 +906,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!existing || existing.qtyOnHand < params.qty) {
         return {
           ok: false,
-          message: `လက်ကျန်မလုံလောက်ပါ (လက်ရှိ ${existing?.qtyOnHand || 0} ရံသာရှိသည်)`,
+          message: `${t('err_insufficient_stock')} (${existing?.qtyOnHand || 0})`,
         };
       }
 
@@ -919,10 +945,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       });
 
-      showToast(`ဂိုဒေါင်ပြောင်းရွှေ့မှု (${params.qty} ရံ) ပြီးဆုံးပါပြီ`);
+      showToast(
+        lang === 'en'
+          ? `Warehouse transfer (${params.qty} prs) completed`
+          : `ဂိုဒေါင်ပြောင်းရွှေ့မှု (${params.qty} ရံ) ပြီးဆုံးပါပြီ`
+      );
       return { ok: true, message: 'Success' };
     },
-    [state.stockBalances, activeUser, showToast]
+    [state.stockBalances, activeUser, showToast, lang, t]
   );
 
   const adjustStockCount = useCallback(
@@ -973,11 +1003,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       showToast(
         params.reasonType === 'lost'
-          ? 'ပျောက်ဆုံး/ပျက်စီး မှတ်တမ်းတင်ပြီး လက်ကျန်နှုတ်ပြီးပါပြီ'
-          : 'ဂိုဒေါင်လက်ကျန် စစ်ဆေးညှိပြီးပါပြီ'
+          ? t('toast_lost_recorded')
+          : t('toast_count_adjusted')
       );
     },
-    [activeUser, showToast]
+    [activeUser, showToast, t]
   );
 
   const addCashTransaction = useCallback(
@@ -992,19 +1022,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         cashTransactions: [entry, ...prev.cashTransactions],
       }));
       showToast(
-        tx.direction === 'in'
-          ? 'ငွေအဝင် မှတ်တမ်းတင်ပြီးပါပြီ'
-          : 'ငွေအထွက် မှတ်တမ်းတင်ပြီးပါပြီ'
+        tx.direction === 'in' ? t('toast_cash_in_saved') : t('toast_cash_out_saved')
       );
     },
-    [activeUser, showToast]
+    [activeUser, showToast, t]
   );
 
   const deleteCashTransaction = useCallback(
     (id: string) => {
       setState((prev) => ({
         ...prev,
-        cashTransactions: prev.cashTransactions.filter((t) => t.id !== id),
+        cashTransactions: prev.cashTransactions.filter((tItem) => tItem.id !== id),
       }));
       if (cloudReadyRef.current) {
         deleteRowFromSupabase(
@@ -1014,19 +1042,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           stateRef.current.settings.supabaseAnonKey
         );
       }
-      showToast('ငွေစာရင်း ဖျက်ပြီးပါပြီ');
+      showToast(t('toast_cash_deleted'));
     },
-    [showToast]
+    [showToast, t]
   );
 
   const addContact = useCallback(
     (contact: Omit<Contact, 'id' | 'active'>): Contact => {
       const created: Contact = { ...contact, id: generateId('cnt'), active: true };
       setState((prev) => ({ ...prev, contacts: [created, ...prev.contacts] }));
-      showToast(`${created.name} ထည့်သွင်းပြီးပါပြီ`);
+      showToast(
+        lang === 'en' ? `${created.name} added` : `${created.name} ထည့်သွင်းပြီးပါပြီ`
+      );
       return created;
     },
-    [showToast]
+    [showToast, lang]
   );
 
   const addProduct = useCallback(
@@ -1046,28 +1076,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         products: [...prev.products, created],
         variants: [...prev.variants, ...newVariants],
       }));
-      showToast(`ပစ္စည်းအသစ် ${created.name} ထည့်ပြီးပါပြီ`);
+      showToast(
+        lang === 'en'
+          ? `Product ${created.name} added`
+          : `ပစ္စည်းအသစ် ${created.name} ထည့်ပြီးပါပြီ`
+      );
       return created;
     },
-    [showToast]
+    [showToast, lang]
   );
 
   const addWarehouse = useCallback(
     (wh: Omit<Warehouse, 'id' | 'active'>) => {
       const created: Warehouse = { ...wh, id: generateId('wh'), active: true };
       setState((prev) => ({ ...prev, warehouses: [...prev.warehouses, created] }));
-      showToast(`ဂိုဒေါင် ${created.name} ထည့်ပြီးပါပြီ`);
+      showToast(
+        lang === 'en'
+          ? `Warehouse ${created.name} added`
+          : `ဂိုဒေါင် ${created.name} ထည့်ပြီးပါပြီ`
+      );
     },
-    [showToast]
+    [showToast, lang]
   );
 
   const addRfqProject = useCallback(
     (rfq: Omit<RfqProject, 'id'>) => {
       const created: RfqProject = { ...rfq, id: generateId('rfq') };
       setState((prev) => ({ ...prev, rfqProjects: [created, ...prev.rfqProjects] }));
-      showToast(`RFQ ${created.quoteNo} မှတ်တမ်းတင်ပြီးပါပြီ`);
+      showToast(
+        lang === 'en'
+          ? `RFQ ${created.quoteNo} saved`
+          : `RFQ ${created.quoteNo} မှတ်တမ်းတင်ပြီးပါပြီ`
+      );
     },
-    [showToast]
+    [showToast, lang]
   );
 
   const updateRfqProject = useCallback(
@@ -1076,9 +1118,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...prev,
         rfqProjects: prev.rfqProjects.map((r) => (r.id === id ? { ...r, ...patch } : r)),
       }));
-      showToast('RFQ အခြေအနေ ပြင်ဆင်ပြီးပါပြီ');
+      showToast(t('toast_rfq_updated'));
     },
-    [showToast]
+    [showToast, t]
   );
 
   const updateStaffPermission = useCallback(
@@ -1089,9 +1131,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           u.id === userId ? { ...u, canViewCostProfit: canView } : u
         ),
       }));
-      showToast('ဝန်ထမ်းလုပ်ပိုင်ခွင့် ပြောင်းလဲပြီးပါပြီ');
+      showToast(t('toast_perm_updated'));
     },
-    [showToast]
+    [showToast, t]
   );
 
   const updateSettings = useCallback(
@@ -1100,22 +1142,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...prev,
         settings: { ...prev.settings, ...patch },
       }));
-      showToast('ဆက်တင် သိမ်းဆည်းပြီးပါပြီ');
+      const nextLang = patch.language || lang;
+      showToast(translate(nextLang, 'toast_settings_saved'));
     },
-    [showToast]
+    [showToast, lang]
   );
 
   const resetToExcelStaging = useCallback(() => {
     const fresh = createExcelStagingState();
+    fresh.settings.language = state.settings.language;
     fresh.settings.supabaseUrl = state.settings.supabaseUrl;
     fresh.settings.supabaseAnonKey = state.settings.supabaseAnonKey;
     setState(fresh);
-    showToast('Excel Staging Data အစအတိုင်း ပြန်လည်ထည့်သွင်းပြီးပါပြီ');
-  }, [state.settings.supabaseUrl, state.settings.supabaseAnonKey, showToast]);
+    showToast(t('toast_staging_reset'));
+  }, [state.settings.language, state.settings.supabaseUrl, state.settings.supabaseAnonKey, showToast, t]);
 
   const testCloudConnection = useCallback(async (url: string, anonKey: string) => {
     setSyncStatus('syncing');
-    const res = await testSupabaseConnection(url, anonKey);
+    const res = await testSupabaseConnection(url, anonKey, lang);
     if (res.ok) {
       cloudReadyRef.current = true;
       setSyncStatus('connected');
@@ -1124,11 +1168,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSyncStatus(res.schemaMissing ? 'local' : 'error');
     }
     return res;
-  }, []);
+  }, [lang]);
 
   const syncPushToSupabase = useCallback(async () => {
     setSyncStatus('syncing');
-    const res = await pushStateToSupabase(stateRef.current);
+    const res = await pushStateToSupabase(stateRef.current, lang);
     if (res.ok) {
       cloudReadyRef.current = true;
       setSyncStatus('connected');
@@ -1137,14 +1181,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     showToast(res.message);
     return res;
-  }, [showToast]);
+  }, [showToast, lang]);
 
   const syncPullFromSupabase = useCallback(async () => {
     setSyncStatus('syncing');
     const res = await pullStateFromSupabase(
       stateRef.current.settings.supabaseUrl,
       stateRef.current.settings.supabaseAnonKey,
-      stateRef.current
+      stateRef.current,
+      lang
     );
     if (res.ok && res.data) {
       cloudReadyRef.current = true;
@@ -1156,7 +1201,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     showToast(res.message);
     return { ok: res.ok, message: res.message };
-  }, [showToast]);
+  }, [showToast, lang]);
 
   const exportJsonBackup = useCallback(() => {
     const blob = new Blob([JSON.stringify(state, null, 2)], {
@@ -1168,30 +1213,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     a.download = `MYSafety_Backup_${todayIso()}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Backup JSON ဖိုင် ဒေါင်းလုဒ်ဆွဲပြီးပါပြီ');
-  }, [state, showToast]);
+    showToast(t('toast_backup_downloaded'));
+  }, [state, showToast, t]);
 
   const importJsonBackup = useCallback(
     (jsonText: string) => {
       try {
         const parsed = JSON.parse(jsonText) as AppStateData;
         if (!parsed.batches || !parsed.products || !parsed.settings) {
-          return { ok: false, message: 'Backup ဖိုင်ပုံစံ မမှန်ကန်ပါ။' };
+          return { ok: false, message: t('err_invalid_backup') };
         }
         setState(parsed);
-        showToast('Backup ဖိုင်မှ Data ပြန်ထည့်ပြီးပါပြီ');
+        showToast(t('toast_backup_restored'));
         return { ok: true, message: 'Success' };
       } catch {
-        return { ok: false, message: 'JSON ဖိုင်ဖတ်၍ မရပါ။' };
+        return { ok: false, message: t('err_read_json') };
       }
     },
-    [showToast]
+    [showToast, t]
   );
 
   return (
     <AppContext.Provider
       value={{
         state,
+        lang,
+        t,
         activeUser,
         canViewCostProfit,
         syncStatus,
