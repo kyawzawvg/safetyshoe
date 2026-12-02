@@ -53,8 +53,8 @@ export const SettingsScreen: React.FC = () => {
   const [pPrice, setPPrice] = useState('95000');
   const [pSizes, setPSizes] = useState('36,37,38,39,40,41,42,43,44,45');
 
-  const sampleExcelRaw = 33004.257;
-  const sampleOdooRaw = 58527.1331;
+  const sampleBatch1Raw = 33004.257;
+  const sampleBatch7Raw = 58028.686;
 
   const roundingOptions: Array<{
     mode: CostRoundingMode;
@@ -172,8 +172,8 @@ export const SettingsScreen: React.FC = () => {
         <div className="space-y-2.5">
           {roundingOptions.map((opt) => {
             const selected = state.settings.costRoundingMode === opt.mode;
-            const ex1 = applyCostRounding(sampleExcelRaw, opt.mode);
-            const ex2 = applyCostRounding(sampleOdooRaw, opt.mode);
+            const ex1 = applyCostRounding(sampleBatch1Raw, opt.mode);
+            const ex2 = applyCostRounding(sampleBatch7Raw, opt.mode);
             const dec = opt.mode === 'exact_2';
             return (
               <button
@@ -201,11 +201,11 @@ export const SettingsScreen: React.FC = () => {
                 </div>
                 <div className="mt-2.5 flex flex-wrap gap-2 text-xs mm-num">
                   <span className="bg-white border border-slate-200 px-2.5 py-1 rounded-lg">
-                    Excel 1st Batch: 33,004.26 →{' '}
+                    1st Batch: 33,004.26 →{' '}
                     <strong className="text-amber-700">{formatMmk(ex1, dec)}</strong>
                   </span>
                   <span className="bg-white border border-slate-200 px-2.5 py-1 rounded-lg">
-                    Odoo Batch-36: 58,527.13 →{' '}
+                    7th Batch: 58,028.69 →{' '}
                     <strong className="text-emerald-700">{formatMmk(ex2, dec)}</strong>
                   </span>
                 </div>

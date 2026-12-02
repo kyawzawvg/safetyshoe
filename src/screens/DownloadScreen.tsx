@@ -36,7 +36,7 @@ export const DownloadScreen: React.FC<Props> = ({ onOpenWebApp }) => {
             <ShieldCheck className="w-8 h-8" />
           </div>
           <div>
-            <h1 className="text-xl font-extrabold text-slate-900">MYSafety Stock App</h1>
+            <h1 className="text-xl font-extrabold text-slate-900">Vanguard Safety App</h1>
             <p className="text-xs text-slate-500 mt-0.5">
               {isEn
                 ? 'Stock, Sales, Landed Cost & Cash Book (Android)'
@@ -93,7 +93,7 @@ export const DownloadScreen: React.FC<Props> = ({ onOpenWebApp }) => {
                   Unknown apps, tap <strong>Allow</strong>).
                 </li>
                 <li>
-                  Tap <strong>Install</strong> and start using MYSafety Stock right away.
+                  Tap <strong>Install</strong> and start using Vanguard Safety right away.
                 </li>
               </>
             ) : (
@@ -106,7 +106,7 @@ export const DownloadScreen: React.FC<Props> = ({ onOpenWebApp }) => {
                   apps ခွင့်ပြုချက်တောင်းပါက <strong>Allow / ခွင့်ပြုမည်</strong> နှိပ်ပါ)။
                 </li>
                 <li>
-                  <strong>Install</strong> နှိပ်ပြီး MYSafety Stock App ကို ချက်ချင်း စတင်အသုံးပြုနိုင်ပါပြီ။
+                  <strong>Install</strong> နှိပ်ပြီး Vanguard Safety App ကို ချက်ချင်း စတင်အသုံးပြုနိုင်ပါပြီ။
                 </li>
               </>
             )}

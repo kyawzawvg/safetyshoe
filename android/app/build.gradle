@@ -1,10 +1,10 @@
 apply plugin: 'com.android.application'
 
 android {
-    namespace "cloud.mysafety.stockapp"
+    namespace "com.vanguard.safetyshoe"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "cloud.mysafety.stockapp"
+        applicationId "com.vanguard.safetyshoe"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

@@ -81,12 +81,12 @@ export const RFQ_STATUS_I18N: Record<
 export const ROUNDING_LABEL_I18N: Record<AppLanguage, Record<CostRoundingMode, string>> = {
   my: {
     round_up_100: 'ရာဂဏန်းတင် (Excel ပုံစံ)',
-    exact_2: 'ဒသမ ၂ လုံး အတိအကျ (Odoo ပုံစံ)',
+    exact_2: 'ဒသမ ၂ လုံး အတိအကျ (Exact .00)',
     exact_int: 'ကိန်းပြည့် အနီးစပ်ဆုံး',
   },
   en: {
     round_up_100: 'Round Up to 100 Ks (Excel Style)',
-    exact_2: 'Exact 2 Decimals (Odoo Style)',
+    exact_2: 'Exact 2 Decimals (.00)',
     exact_int: 'Nearest Whole Kyat',
   },
 };
@@ -359,7 +359,7 @@ export const TEXTS = {
     set_round_sub:
       'Gain / Loss လုံးဝမပါပါ။ ဤနေရာတွင် ပြောင်းလဲသည်နှင့် Batch အားလုံး၏ ၁ ရံကျသင့်ဈေး ချက်ချင်းပြောင်းလဲပါမည်။',
     round_100_desc: 'Vanguard Excel Sheet 2 အတိုင်း အစွန်းထွက်ကို ရာဂဏန်းပြည့် တင်တွက်သည်',
-    round_ex2_desc: 'Odoo Batch-36 အတိုင်း ဒသမ ၂ နေရာအထိ အတိအကျ တွက်ပြသည်',
+    round_ex2_desc: 'ဒသမ ၂ နေရာအထိ အတိအကျ တွက်ပြသည် (ရာဂဏန်းမတင်ပါ)',
     round_int_desc: 'ဒသမမပါဘဲ အနီးစပ်ဆုံး ကျပ်ဂဏန်းပြည့် တွက်ပြသည်',
     selected_badge: 'ရွေးထားသည်',
     set_cloud_title: 'Supabase Cloud ချိတ်ဆက်မှု & Staging Data',
@@ -683,7 +683,7 @@ export const TEXTS = {
     set_round_sub:
       'Zero Gain / Loss adjustments. Changing this updates Unit Cost across all batches immediately.',
     round_100_desc: 'Matches Vanguard Excel Sheet 2 — rounds unit cost up to nearest 100 Ks',
-    round_ex2_desc: 'Matches Odoo Batch-36 — keeps exact 2 decimal places',
+    round_ex2_desc: 'Keeps exact 2 decimal places without rounding up to 100 Ks',
     round_int_desc: 'Rounds to the nearest whole Kyat without decimals',
     selected_badge: 'Selected',
     set_cloud_title: 'Supabase Cloud Sync & Staging Data',

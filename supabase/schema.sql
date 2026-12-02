@@ -1,15 +1,16 @@
 -- ============================================================================
--- MYSafety Business App — Supabase PostgreSQL Schema (Blended Odoo + Excel)
+-- Vanguard Safety Shoes Business App — Supabase PostgreSQL Schema
 -- Zero Accounting Jargon | Landed Cost WITHOUT Gain/Loss or FX Variance
 -- Run this script once in Supabase Dashboard -> SQL Editor
 -- ============================================================================
 
 create extension if not exists "pgcrypto";
 
--- 1. App Settings (Rounding Rule, Company Name, Staging Flag)
+-- 1. App Settings (Rounding Rule, Company Name, Language, Staging Flag)
 create table if not exists app_settings (
   id text primary key default 'default',
-  company_name text not null default 'MYSafety / Vanguard Safety Shoes',
+  company_name text not null default 'Vanguard Safety Shoes',
+  language text not null default 'my' check (language in ('my', 'en')),
   cost_rounding_mode text not null default 'round_up_100'
     check (cost_rounding_mode in ('exact_2', 'exact_int', 'round_up_100')),
   default_currency text not null default 'MMK',
@@ -207,7 +208,7 @@ create table if not exists sale_items (
   line_profit_mmk numeric(16,2) not null default 0
 );
 
--- 10. B2B RFQ & Site Installation Projects (Odoo W02)
+-- 10. Corporate Bulk Quote / RFQ Orders
 create table if not exists rfq_projects (
   id text primary key,
   rfq_ref text not null,

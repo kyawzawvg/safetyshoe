@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'cloud.mysafety.stockapp',
-  appName: 'MYSafety Stock',
+  appId: 'com.vanguard.safetyshoe',
+  appName: 'Vanguard Safety',
   webDir: 'dist',
   android: {
     allowMixedContent: true,

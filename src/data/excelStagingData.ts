@@ -17,7 +17,6 @@ import {
 } from '../types';
 
 const VANGUARD_SIZES = ['36', '37', '38', '39', '40', '41', '42', '43', '44', '45'];
-const MSTSS01_SIZES = ['36', '37', '38', '39', '40', '41', '42', '43'];
 
 const staffUsers: StaffUser[] = [
   {
@@ -87,17 +86,6 @@ const contacts: Contact[] = [
     address: 'Guangzhou, China (100 RMB/pair)',
     defaultCreditDays: 0,
     notes: '30% Deposit + 70% Balance before dispatch',
-    active: true,
-  },
-  {
-    id: 'sup_mst',
-    name: 'MST Footwear Supplier (CNY)',
-    phone: '+86-13900139000',
-    contactType: 'supplier',
-    channel: 'supplier',
-    address: 'China (53 CNY/pair)',
-    defaultCreditDays: 0,
-    notes: 'Odoo PO26040001 Supplier',
     active: true,
   },
   {
@@ -244,14 +232,14 @@ const contacts: Contact[] = [
     active: true,
   },
   {
-    id: 'cus_undp',
-    name: 'UNDP Myanmar (B2B RFQ)',
-    phone: '',
+    id: 'cus_yoma',
+    name: 'Yoma Elevator Company Ltd',
+    phone: '09760300245',
     contactType: 'customer',
-    channel: 'corporate_rfq',
-    address: 'Nay Pyi Taw / Yangon',
-    defaultCreditDays: 30,
-    notes: 'Tender QO26110100 (NPT) & QO26110101 (YGN)',
+    channel: 'wholesale',
+    address: 'Yangon',
+    defaultCreditDays: 7,
+    notes: 'Corporate customer',
     active: true,
   },
 ];
@@ -267,46 +255,6 @@ const products: Product[] = [
     defaultSellPrice: 95000,
     active: true,
   },
-  {
-    id: 'prod_mstss01',
-    skuCode: 'MSTSS01',
-    name: 'MSTSS01 Safety Shoe',
-    category: 'Safety Footwear',
-    unit: 'Pair',
-    hasSizes: true,
-    defaultSellPrice: 75000,
-    active: true,
-  },
-  {
-    id: 'prod_solar',
-    skuCode: 'EQ-SOLAR-01',
-    name: 'Standalone Solar Lamp + Installation',
-    category: 'Safety Equipment',
-    unit: 'Set',
-    hasSizes: false,
-    defaultSellPrice: 1850000,
-    active: true,
-  },
-  {
-    id: 'prod_aed',
-    skuCode: 'EQ-AED-AUTO',
-    name: 'Fully Automatic AED',
-    category: 'Medical / Safety',
-    unit: 'Unit',
-    hasSizes: false,
-    defaultSellPrice: 4500000,
-    active: true,
-  },
-  {
-    id: 'prod_trolley_ext',
-    skuCode: 'EQ-EXT-TRL',
-    name: 'Trolley Fire Extinguisher (Mandatory)',
-    category: 'Fire Safety',
-    unit: 'Unit',
-    hasSizes: false,
-    defaultSellPrice: 650000,
-    active: true,
-  },
 ];
 
 const variants: ProductVariant[] = [
@@ -317,19 +265,9 @@ const variants: ProductVariant[] = [
     barcode: `VGD100-${sz}`,
     sortOrder: idx + 1,
   })),
-  ...MSTSS01_SIZES.map((sz, idx) => ({
-    id: `var_mst_${sz}`,
-    productId: 'prod_mstss01',
-    sizeLabel: sz,
-    barcode: `MSTSS01-${sz}`,
-    sortOrder: idx + 1,
-  })),
-  { id: 'var_solar_std', productId: 'prod_solar', sizeLabel: 'Standard', sortOrder: 1 },
-  { id: 'var_aed_std', productId: 'prod_aed', sizeLabel: 'Standard', sortOrder: 1 },
-  { id: 'var_ext_std', productId: 'prod_trolley_ext', sizeLabel: 'Standard', sortOrder: 1 },
 ];
 
-// Real Vanguard Batches (1st to 9th) from Excel + Odoo Batch-36 (PO26040001)
+// Real Vanguard Batches (1st to 9th) from Vanguard Excel
 const batches: Batch[] = [
   {
     id: 'bat_1',
@@ -465,21 +403,6 @@ const batches: Batch[] = [
     periodExpenseMmk: 0,
     notes: 'Excel 9th Batch — မှာထားဆဲ (1,000 pairs)',
   },
-  {
-    id: 'bat_po26040001',
-    batchCode: 'PO26040001 / Batch - 36',
-    roundLabel: 'Batch-36 (Odoo)',
-    productId: 'prod_mstss01',
-    supplierId: 'sup_mst',
-    orderDate: '2026-04-01',
-    arrivalDate: '2026-05-15',
-    status: 'sold_out',
-    splitMethod: 'by_quantity',
-    totalOrderedQty: 3000,
-    totalReceivedQty: 3000,
-    periodExpenseMmk: 0,
-    notes: 'Odoo Blueprint Case: WH/IN/26040002 & LC/2026/0007 (58,527.13 MMK/pair exact)',
-  },
 ];
 
 // Helper to build exact size breakdown rows from Excel Sheet 1
@@ -511,18 +434,6 @@ const batchItems: BatchItem[] = [
   ...makeVanguardItems('bat_7', { 36: 100, 37: 120, 38: 150, 39: 160, 40: 230, 41: 230, 42: 300, 43: 120, 44: 60, 45: 30 }),
   ...makeVanguardItems('bat_8', { 36: 80, 37: 80, 38: 100, 39: 120, 40: 250, 41: 280, 42: 400, 43: 120, 44: 50, 45: 20 }),
   ...makeVanguardItems('bat_9', { 36: 30, 37: 30, 38: 30, 39: 70, 40: 220, 41: 200, 42: 250, 43: 100, 44: 50, 45: 20 }, false),
-  // MSTSS01 Batch-36 (3,000 pairs across size 36-43)
-  ...MSTSS01_SIZES.map((sz, i) => ({
-    id: `bi_mst_${sz}`,
-    batchId: 'bat_po26040001',
-    variantId: `var_mst_${sz}`,
-    warehouseId: 'wh_dsk',
-    orderedQty: i === 6 ? 500 : i === 5 ? 500 : i === 4 ? 500 : 300,
-    receivedQty: i === 6 ? 500 : i === 5 ? 500 : i === 4 ? 500 : 300,
-    baseUnitPriceOriginal: 53,
-    originalCurrency: 'CNY' as const,
-    appliedRate: 573,
-  })),
 ];
 
 // EXACT Sheet 2 Batch Cost Breakdown (NO FX Gain/Loss — direct MMK costs only!)
@@ -588,10 +499,6 @@ const batchCosts: BatchCost[] = [
   { id: 'bc_8_4', batchId: 'bat_8', costGroup: 'border_to_mdy', label: 'GZ to Myawaddy Cargo', paidDate: '2026-08-27', originalCurrency: 'MMK', originalAmount: 13779930, fxRateUsed: 1, amountMmk: 13779930, note: '' },
   { id: 'bc_8_5', batchId: 'bat_8', costGroup: 'mdy_to_ygn', label: 'Myawaddy to Yangon (Part 1+2)', paidDate: '2026-10-11', originalCurrency: 'MMK', originalAmount: 40625000, fxRateUsed: 1, amountMmk: 40625000, note: '20,000,000 + 20,625,000 (Ko Sai/Ko Aung)' },
   { id: 'bc_8_6', batchId: 'bat_8', costGroup: 'to_warehouse', label: 'Ko Aung Agent / Warehouse Fee', paidDate: '2026-10-11', originalCurrency: 'MMK', originalAmount: 1500000, fxRateUsed: 1, amountMmk: 1500000, note: '' },
-
-  // Odoo PO26040001 / Batch - 36 (3,000 pairs) = 175,581,399.40 -> 58,527.13 exact!
-  { id: 'bc_mst_1', batchId: 'bat_po26040001', costGroup: 'purchase_full', label: 'PO26040001 Base Purchase (3,000 × 53 CNY)', paidDate: '2026-04-01', originalCurrency: 'CNY', originalAmount: 159000, fxRateUsed: 573, amountMmk: 91107000, note: '30,369 MMK/pair base' },
-  { id: 'bc_mst_2', batchId: 'bat_po26040001', costGroup: 'border_to_mdy', label: 'LC/2026/0007 Landed Costs (Freight & Fees)', paidDate: '2026-05-15', originalCurrency: 'MMK', originalAmount: 84474399.4, fxRateUsed: 1, amountMmk: 84474399.4, note: 'Odoo Batch-36 Snapshot' },
 ];
 
 // EXACT Current Stock Balances matching Excel Top-Left Table (Dagon Sait Kan = 1,190, Ahlone = 334, Total = 1,524)
@@ -788,42 +695,24 @@ const stockMovements: StockMovement[] = [
   },
 ];
 
-// Odoo W02 B2B RFQ & Site Installation Projects
+// Vanguard Corporate Bulk Quote / RFQ Orders
 const rfqProjects: RfqProject[] = [
   {
-    id: 'rfq_npt',
-    rfqRef: 'UNDP-NPT-2026',
-    quoteNo: 'QO26110100',
-    customerId: 'cus_undp',
-    customerName: 'UNDP Myanmar (Nay Pyi Taw)',
-    revisionNo: 2,
-    deadline: '2026-12-10',
-    deliverySite: 'Nay Pyi Taw (AED -> Yangon)',
-    scopeSummary:
-      'Standalone Solar Lamps + Site Installation, Boom Gate Replacement, Trolley Extinguisher (Mandatory), Fully Automatic AED (Yangon Delivery)',
-    annexReady: true,
-    datasheetReady: true,
-    warrantyTerms: '1 Year Equipment & Installation Warranty',
-    installationStatus: 'submitted',
-    estimatedAmountMmk: 28500000,
-    notes: 'Trolley extinguisher marked mandatory as final instruction',
-  },
-  {
-    id: 'rfq_ygn',
-    rfqRef: 'UNDP-DSS-YGN-2026',
-    quoteNo: 'QO26110101',
-    customerId: 'cus_undp',
-    customerName: 'UNDP Myanmar (Yangon)',
+    id: 'rfq_vgd_max',
+    rfqRef: 'VGD-CORP-2026-01',
+    quoteNo: 'QO-VGD-2612',
+    customerId: 'cus_maxenergy',
+    customerName: 'Max Energy',
     revisionNo: 1,
     deadline: '2026-12-15',
-    deliverySite: 'Yangon Office',
-    scopeSummary: 'Safety Equipment Supply Package (Lead time 7–10 days, Annex 4 compliance)',
-    annexReady: false,
+    deliverySite: 'Yangon Sites',
+    scopeSummary: 'Vanguard Safety Shoes Bulk Supply (Sizes 36–45, 500 Pairs, 1-Week Payment Term)',
+    annexReady: true,
     datasheetReady: true,
-    warrantyTerms: '12 Months Standard Warranty',
-    installationStatus: 'quoting',
-    estimatedAmountMmk: 14200000,
-    notes: 'Annex 4 compliance doc & lead-time confirmation pending',
+    warrantyTerms: 'Standard Vanguard Quality Guarantee',
+    installationStatus: 'submitted',
+    estimatedAmountMmk: 52500000,
+    notes: 'Regular corporate repeat order from 8th Batch',
   },
 ];
 
@@ -893,7 +782,7 @@ export function createExcelStagingState(): AppStateData {
   return {
     settings: {
       id: 'default',
-      companyName: 'MYSafety / Vanguard Safety Shoes',
+      companyName: 'Vanguard Safety Shoes',
       language: 'my',
       costRoundingMode: 'round_up_100',
       defaultCurrency: 'MMK',

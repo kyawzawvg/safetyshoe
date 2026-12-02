@@ -34,8 +34,8 @@ import {
 } from '../lib/supabase';
 import { translate, TranslationKey } from '../i18n/translations';
 
-const STORAGE_KEY = 'mysafety_app_state_v1';
-const USER_KEY = 'mysafety_active_user_v1';
+const STORAGE_KEY = 'vanguard_app_state_v2';
+const USER_KEY = 'vanguard_active_user_v2';
 
 export interface NewSalePayload {
   docType: SaleDocType;
@@ -280,8 +280,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     document.documentElement.lang = lang;
     document.title =
       lang === 'en'
-        ? 'MYSafety — Stock, Sales & Cash Book'
-        : 'MYSafety — ပစ္စည်း၊ အရောင်းနှင့် ငွေစာရင်း';
+        ? 'Vanguard Safety Shoes — Stock, Sales & Cash Book'
+        : 'Vanguard Safety Shoes — ပစ္စည်း၊ အရောင်းနှင့် ငွေစာရင်း';
   }, [lang]);
 
   const activeUser =
@@ -1210,7 +1210,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `MYSafety_Backup_${todayIso()}.json`;
+    a.download = `Vanguard_Backup_${todayIso()}.json`;
     a.click();
     URL.revokeObjectURL(url);
     showToast(t('toast_backup_downloaded'));

@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">MYSafety Stock</string>
-    <string name="title_activity_main">MYSafety Stock</string>
-    <string name="package_name">cloud.mysafety.stockapp</string>
-    <string name="custom_url_scheme">cloud.mysafety.stockapp</string>
+    <string name="app_name">Vanguard Safety</string>
+    <string name="title_activity_main">Vanguard Safety</string>
+    <string name="package_name">com.vanguard.safetyshoe</string>
+    <string name="custom_url_scheme">com.vanguard.safetyshoe</string>
 </resources>

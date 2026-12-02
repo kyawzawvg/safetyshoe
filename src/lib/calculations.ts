@@ -48,7 +48,7 @@ export function isPurchaseCostGroup(group: CostGroup): boolean {
 
 /**
  * Apply the user-selected rounding rule from Settings:
- * - 'exact_2': Exact 2 decimals (e.g., 58,527.13 MMK — Odoo style)
+ * - 'exact_2': Exact 2 decimals (e.g., 58,028.69 MMK)
  * - 'exact_int': Nearest whole MMK (e.g., 58,527 MMK)
  * - 'round_up_100': Round UP to nearest 100 MMK (e.g., 33,004.26 -> 33,100 MMK — Excel style)
  */

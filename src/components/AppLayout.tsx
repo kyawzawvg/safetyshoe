@@ -83,7 +83,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
             <ShieldCheck className="w-6 h-6" />
           </div>
           <div className="min-w-0">
-            <div className="font-bold text-base truncate text-white">MYSafety</div>
+            <div className="font-bold text-base truncate text-white">Vanguard</div>
             <div className="text-xs text-slate-400 truncate">
               {state.settings.isStaging ? t('staging_badge') : t('cloud_badge')}
             </div>
@@ -163,7 +163,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
             </div>
             <div className="min-w-0">
               <h1 className="font-bold text-base lg:text-lg truncate">
-                {activeNav ? t(activeNav.labelKey) : 'MYSafety'}
+                {activeNav ? t(activeNav.labelKey) : 'Vanguard'}
               </h1>
               <p className="text-[11px] text-slate-300 lg:text-slate-500 truncate">
                 {state.settings.companyName}

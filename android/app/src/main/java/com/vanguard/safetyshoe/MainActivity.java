@@ -1,4 +1,4 @@
-package cloud.mysafety.stockapp;
+package com.vanguard.safetyshoe;
 
 import com.getcapacitor.BridgeActivity;
 

@@ -41,9 +41,9 @@ export const ContactsScreen: React.FC = () => {
   const [cNotes, setCNotes] = useState('');
 
   const [rfqOpen, setRfqOpen] = useState(false);
-  const [rQuoteNo, setRQuoteNo] = useState('QO26120001');
+  const [rQuoteNo, setRQuoteNo] = useState('QO-VGD-2612');
   const [rRef, setRRef] = useState('');
-  const [rCustomer, setRCustomer] = useState('UNDP Myanmar');
+  const [rCustomer, setRCustomer] = useState('Max Energy');
   const [rSite, setRSite] = useState('Yangon');
   const [rDeadline, setRDeadline] = useState(todayIso());
   const [rScope, setRScope] = useState('');

@@ -111,5 +111,5 @@ export function exportBusinessWorkbook(state: AppStateData, canViewCostProfit: b
   }
 
   const stamp = new Date().toISOString().slice(0, 10);
-  XLSX.writeFile(wb, `MYSafety_Report_${stamp}.xlsx`);
+  XLSX.writeFile(wb, `Vanguard_Report_${stamp}.xlsx`);
 }
