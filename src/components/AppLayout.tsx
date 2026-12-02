@@ -14,6 +14,7 @@ import {
   X,
   ShieldCheck,
   UserCheck,
+  Smartphone,
 } from 'lucide-react';
 import { ScreenId } from '../types';
 import { useAppStore } from '../store/AppStore';
@@ -51,6 +52,10 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
   const mobilePrimaryIds: ScreenId[] = ['dashboard', 'stock', 'sales', 'batches'];
   const mobilePrimary = visibleNav.filter((n) => mobilePrimaryIds.includes(n.id));
   const mobileMore = visibleNav.filter((n) => !mobilePrimaryIds.includes(n.id));
+  const isNativeApp = Boolean(
+    (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } })
+      .Capacitor?.isNativePlatform?.()
+  );
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row">
@@ -114,6 +119,16 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
             </span>
             <span className="text-amber-400 font-semibold">ပြင်ရန်</span>
           </button>
+
+          {!isNativeApp && (
+            <a
+              href="/download"
+              className="w-full flex items-center justify-center gap-1.5 text-xs px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition"
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              Android App (Safety.apk)
+            </a>
+          )}
         </div>
       </aside>
 
@@ -244,6 +259,15 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
                 );
               })}
             </div>
+            {!isNativeApp && (
+              <a
+                href="/download"
+                className="mt-3 w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-600 text-white font-bold text-sm"
+              >
+                <Smartphone className="w-4 h-4" />
+                Android App (Safety.apk) ဒေါင်းလုဒ်ဆွဲမည်
+              </a>
+            )}
           </div>
         </div>
       )}

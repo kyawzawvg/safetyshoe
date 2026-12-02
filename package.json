@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/copy-download-apk.mjs",
+    "build:mobile": "tsc -b && vite build",
     "preview": "vite preview",
-    "cap:sync": "npm run build && npx cap sync android",
-    "android:apk": "npm run cap:sync && cd android && .\\gradlew.bat assembleDebug && copy /Y app\\build\\outputs\\apk\\debug\\app-debug.apk ..\\Safety.apk"
+    "cap:sync": "npm run build:mobile && npx cap sync android",
+    "android:apk": "npm run cap:sync && cd android && .\\gradlew.bat assembleDebug && copy /Y app\\build\\outputs\\apk\\debug\\app-debug.apk ..\\Safety.apk && copy /Y app\\build\\outputs\\apk\\debug\\app-debug.apk ..\\download-assets\\Safety.apk"
   },
   "dependencies": {
     "@capacitor/android": "^7.2.0",

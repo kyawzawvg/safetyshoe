@@ -17,6 +17,7 @@ android/.gradle/
 android/app/build/
 android/build/
 *.apk
+!download-assets/Safety.apk
 *.keystore
 *.jks
 

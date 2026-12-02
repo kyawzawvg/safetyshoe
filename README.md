@@ -24,11 +24,9 @@ npm run dev
 2. App ထဲရှိ **ဆက်တင် (Settings) → Supabase Cloud ချိတ်ဆက်မှု** တွင် `Project URL` နှင့် `Anon Public Key` ထည့်ပြီး **Test** နှိပ်ပါ။
 3. **"Staging Data များ Supabase သို့ ပို့မည်"** ခလုတ်ကို နှိပ်၍ Excel Staging Data အားလုံးကို Cloud ထဲသို့ ၁ ချက်တည်းဖြင့် ထည့်သွင်းနိုင်ပါသည်။
 
-### 3. Android APK ထုတ်ရန်
+### 3. Android APK ထုတ်ရန် & Download Page
+- **Web Download Page:** `https://safetyshoe.onrender.com/download` (`Safety.apk` တိုက်ရိုက်ဒေါင်းလုဒ်ဆွဲနိုင်သည်)
 ```bash
-npm run build
-npx cap sync android
-cd android
-.\gradlew.bat assembleDebug
+npm run android:apk
 ```
-ထွက်ရှိလာမည့် APK ဖိုင်: `Safety.apk` (နှင့် `android/app/build/outputs/apk/debug/app-debug.apk`)
+ထွက်ရှိလာမည့် APK ဖိုင်: `Safety.apk` (နှင့် `download-assets/Safety.apk`)
