@@ -31,4 +31,4 @@ npx cap sync android
 cd android
 .\gradlew.bat assembleDebug
 ```
-ထွက်ရှိလာမည့် APK ဖိုင်: `android/app/build/outputs/apk/debug/app-debug.apk`
+ထွက်ရှိလာမည့် APK ဖိုင်: `Safety.apk` (နှင့် `android/app/build/outputs/apk/debug/app-debug.apk`)
