@@ -1,12 +1,25 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { AppStateData } from '../types';
 
+export const DEFAULT_SUPABASE_URL =
+  (import.meta.env.VITE_SUPABASE_URL as string | undefined) || '';
+
+export const DEFAULT_SUPABASE_KEY =
+  (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ||
+  (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ||
+  '';
+
 let cachedClient: SupabaseClient | null = null;
 let cachedKey = '';
 
-export function getSupabaseClient(url?: string, anonKey?: string): SupabaseClient | null {
-  const resolvedUrl = (url || import.meta.env.VITE_SUPABASE_URL || '').trim();
-  const resolvedKey = (anonKey || import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+export function resolveSupabaseConfig(url?: string, key?: string) {
+  const resolvedUrl = (url || DEFAULT_SUPABASE_URL || '').trim();
+  const resolvedKey = (key || DEFAULT_SUPABASE_KEY || '').trim();
+  return { resolvedUrl, resolvedKey };
+}
+
+export function getSupabaseClient(url?: string, key?: string): SupabaseClient | null {
+  const { resolvedUrl, resolvedKey } = resolveSupabaseConfig(url, key);
 
   if (!resolvedUrl || !resolvedKey || resolvedUrl.includes('your-project-ref')) {
     return null;
@@ -27,30 +40,41 @@ export function getSupabaseClient(url?: string, anonKey?: string): SupabaseClien
   return cachedClient;
 }
 
+function isMissingTableError(err: { code?: string; message?: string }): boolean {
+  const msg = (err.message || '').toLowerCase();
+  return (
+    err.code === '42P01' ||
+    err.code === 'PGRST205' ||
+    msg.includes('could not find the table') ||
+    msg.includes('does not exist')
+  );
+}
+
 export async function testSupabaseConnection(
   url: string,
-  anonKey: string
-): Promise<{ ok: boolean; message: string }> {
-  const client = getSupabaseClient(url, anonKey);
+  key: string
+): Promise<{ ok: boolean; schemaMissing?: boolean; message: string }> {
+  const client = getSupabaseClient(url, key);
   if (!client) {
     return {
       ok: false,
-      message: 'Supabase URL နှင့် Anon Key ကို မှန်ကန်စွာ ထည့်သွင်းပေးပါ။',
+      message: 'Supabase URL နှင့် Publishable Key ကို မှန်ကန်စွာ ထည့်သွင်းပေးပါ။',
     };
   }
   try {
     const { error } = await client.from('app_settings').select('id').limit(1);
     if (error) {
-      if (error.message.includes('relation') || error.code === '42P01') {
+      if (isMissingTableError(error)) {
         return {
           ok: false,
+          schemaMissing: true,
           message:
-            'ချိတ်ဆက်မှုရသော်လည်း Table မရှိသေးပါ။ supabase/schema.sql ကို Supabase SQL Editor တွင် အရင် Run ပေးပါ။',
+            'Supabase ချိတ်ဆက်မှုရသော်လည်း Table မရှိသေးပါ။ Supabase SQL Editor တွင် supabase/schema.sql ကို အရင် Run ပေးပါ။',
         };
       }
       return { ok: false, message: `ချိတ်ဆက်မှုမအောင်မြင်ပါ: ${error.message}` };
     }
-    return { ok: true, message: 'Supabase နှင့် အောင်မြင်စွာ ချိတ်ဆက်ပြီးပါပြီ!' };
+    return { ok: true, message: 'Supabase Cloud နှင့် အောင်မြင်စွာ ချိတ်ဆက်ပြီးပါပြီ!' };
   } catch (err) {
     return {
       ok: false,
@@ -59,13 +83,27 @@ export async function testSupabaseConnection(
   }
 }
 
+export async function deleteRowFromSupabase(
+  table: 'batch_costs' | 'cash_transactions',
+  id: string,
+  url?: string,
+  key?: string
+): Promise<void> {
+  const client = getSupabaseClient(url, key);
+  if (!client) return;
+  try {
+    await client.from(table).delete().eq('id', id);
+  } catch {
+    // Silent fallback when offline
+  }
+}
+
 /**
- * Push current Staging / Local state to Supabase tables (Upsert)
- * Lets the user test locally and sync all Excel staging data straight into Supabase in 1 click!
+ * Push current state to Supabase tables (Upsert)
  */
 export async function pushStateToSupabase(
   state: AppStateData
-): Promise<{ ok: boolean; message: string }> {
+): Promise<{ ok: boolean; schemaMissing?: boolean; message: string }> {
   const client = getSupabaseClient(state.settings.supabaseUrl, state.settings.supabaseAnonKey);
   if (!client) {
     return { ok: false, message: 'Supabase URL / Key မထည့်ရသေးပါ။' };
@@ -140,10 +178,18 @@ export async function pushStateToSupabase(
     ];
 
     for (const res of await Promise.all(ops)) {
-      if (res.error) throw new Error(res.error.message);
+      if (res.error) {
+        if (isMissingTableError(res.error)) {
+          return {
+            ok: false,
+            schemaMissing: true,
+            message: 'Supabase SQL Editor တွင် supabase/schema.sql ကို အရင် Run ပေးပါ။',
+          };
+        }
+        throw new Error(res.error.message);
+      }
     }
 
-    // Dependent tables in foreign-key order
     const bRes = await client.from('batches').upsert(
       state.batches.map((b) => ({
         id: b.id,
@@ -320,7 +366,7 @@ export async function pushStateToSupabase(
 
     return {
       ok: true,
-      message: 'Staging Data အားလုံးကို Supabase Cloud သို့ အောင်မြင်စွာ ပို့ပြီးပါပြီ!',
+      message: 'Data အားလုံးကို Supabase Cloud သို့ Sync ပို့ပြီးပါပြီ!',
     };
   } catch (err) {
     return {
@@ -335,10 +381,17 @@ export async function pushStateToSupabase(
  */
 export async function pullStateFromSupabase(
   url: string,
-  anonKey: string,
+  key: string,
   fallback: AppStateData
-): Promise<{ ok: boolean; data?: AppStateData; message: string }> {
-  const client = getSupabaseClient(url, anonKey);
+): Promise<{
+  ok: boolean;
+  empty?: boolean;
+  schemaMissing?: boolean;
+  data?: AppStateData;
+  message: string;
+}> {
+  const { resolvedUrl, resolvedKey } = resolveSupabaseConfig(url, key);
+  const client = getSupabaseClient(resolvedUrl, resolvedKey);
   if (!client) {
     return { ok: false, message: 'Supabase URL / Key မရှိသေးပါ။' };
   }
@@ -378,17 +431,27 @@ export async function pullStateFromSupabase(
       client.from('cash_transactions').select('*').order('tx_date', { ascending: false }),
     ]);
 
-    if (batchesRes.error) throw new Error(batchesRes.error.message);
+    if (batchesRes.error) {
+      if (isMissingTableError(batchesRes.error)) {
+        return {
+          ok: false,
+          schemaMissing: true,
+          message: 'Supabase တွင် Table မရှိသေးပါ။ SQL Editor တွင် schema.sql ကို အရင် Run ပေးပါ။',
+        };
+      }
+      throw new Error(batchesRes.error.message);
+    }
 
     if (!productsRes.data || productsRes.data.length === 0) {
       return {
         ok: false,
-        message: 'Supabase တွင် Data မရှိသေးပါ။ "Staging Data ပို့မည်" ခလုတ်ဖြင့် အရင်ထည့်သွင်းနိုင်ပါသည်။',
+        empty: true,
+        message: 'Supabase တွင် Data မရှိသေးပါ။',
       };
     }
 
     const sRow = settingsRes.data?.[0];
-    const itemsBySale = new Map<string, typeof fallback.sales[number]['items']>();
+    const itemsBySale = new Map<string, (typeof fallback.sales)[number]['items']>();
     for (const row of saleItemsRes.data || []) {
       const list = itemsBySale.get(row.sale_id) || [];
       list.push({
@@ -415,10 +478,10 @@ export async function pullStateFromSupabase(
             defaultCurrency: 'MMK',
             lowStockThreshold: Number(sRow.low_stock_threshold || 15),
             isStaging: Boolean(sRow.is_staging),
-            supabaseUrl: url,
-            supabaseAnonKey: anonKey,
+            supabaseUrl: resolvedUrl,
+            supabaseAnonKey: resolvedKey,
           }
-        : { ...fallback.settings, supabaseUrl: url, supabaseAnonKey: anonKey },
+        : { ...fallback.settings, supabaseUrl: resolvedUrl, supabaseAnonKey: resolvedKey },
       staffUsers: (usersRes.data || []).map((u) => ({
         id: u.id,
         name: u.name,
@@ -577,7 +640,7 @@ export async function pullStateFromSupabase(
       })),
     };
 
-    return { ok: true, data: pulled, message: 'Supabase မှ Data များ ပြန်ဆွဲယူပြီးပါပြီ!' };
+    return { ok: true, data: pulled, message: 'Supabase Cloud မှ နောက်ဆုံး Data ဆွဲယူပြီးပါပြီ!' };
   } catch (err) {
     return {
       ok: false,

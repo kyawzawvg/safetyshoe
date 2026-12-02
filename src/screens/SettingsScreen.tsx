@@ -207,11 +207,11 @@ export const SettingsScreen: React.FC = () => {
           </div>
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">
-              Supabase Anon Public Key
+              Supabase Publishable / Anon Key
             </label>
             <input
               type="password"
-              placeholder="eyJhbGciOiJIUzI1NiIs..."
+              placeholder="sb_publishable_..."
               value={sbKey}
               onChange={(e) => setSbKey(e.target.value)}
               className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm font-mono"

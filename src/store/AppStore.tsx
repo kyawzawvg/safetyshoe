@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
 import {
   AppSettings,
   AppStateData,
@@ -23,6 +23,9 @@ import {
   todayIso,
 } from '../lib/calculations';
 import {
+  DEFAULT_SUPABASE_KEY,
+  DEFAULT_SUPABASE_URL,
+  deleteRowFromSupabase,
   getSupabaseClient,
   pullStateFromSupabase,
   pushStateToSupabase,
@@ -138,6 +141,13 @@ function loadInitialState(): AppStateData {
     if (raw) {
       const parsed = JSON.parse(raw) as AppStateData;
       if (parsed && parsed.settings && Array.isArray(parsed.batches)) {
+        // Hydrate default Supabase URL/Key if previously empty in localStorage
+        if (!parsed.settings.supabaseUrl && DEFAULT_SUPABASE_URL) {
+          parsed.settings.supabaseUrl = DEFAULT_SUPABASE_URL;
+        }
+        if (!parsed.settings.supabaseAnonKey && DEFAULT_SUPABASE_KEY) {
+          parsed.settings.supabaseAnonKey = DEFAULT_SUPABASE_KEY;
+        }
         return parsed;
       }
     }
@@ -152,12 +162,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeUserId, setActiveUserId] = useState<string>(() => {
     return localStorage.getItem(USER_KEY) || 'usr_owner';
   });
-  const [syncStatus, setSyncStatus] = useState<'local' | 'connected' | 'syncing' | 'error'>(() =>
-    getSupabaseClient(state.settings.supabaseUrl, state.settings.supabaseAnonKey)
-      ? 'connected'
-      : 'local'
-  );
+  const [syncStatus, setSyncStatus] = useState<'local' | 'connected' | 'syncing' | 'error'>('local');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const cloudReadyRef = useRef(false);
+  const skipNextAutoPushRef = useRef(true);
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -175,6 +185,85 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       // Storage quota fallback
     }
+  }, [state]);
+
+  // Auto-connect to Supabase on startup:
+  // - If cloud already has data -> pull latest cloud state automatically
+  // - If cloud tables exist but are empty -> seed Excel Staging data automatically
+  // - If tables aren't created yet -> stay gracefully in Local Staging Mode
+  useEffect(() => {
+    let cancelled = false;
+    const initCloud = async () => {
+      const { supabaseUrl, supabaseAnonKey } = stateRef.current.settings;
+      if (!getSupabaseClient(supabaseUrl, supabaseAnonKey)) return;
+
+      setSyncStatus('syncing');
+      const pulled = await pullStateFromSupabase(
+        supabaseUrl,
+        supabaseAnonKey,
+        stateRef.current
+      );
+      if (cancelled) return;
+
+      if (pulled.ok && pulled.data) {
+        cloudReadyRef.current = true;
+        skipNextAutoPushRef.current = true;
+        setState(pulled.data);
+        setSyncStatus('connected');
+      } else if (pulled.empty) {
+        // Tables exist and are empty -> auto-seed Excel Staging data!
+        const pushed = await pushStateToSupabase(stateRef.current);
+        if (cancelled) return;
+        if (pushed.ok) {
+          cloudReadyRef.current = true;
+          setSyncStatus('connected');
+          showToast('Excel Staging Data ကို Supabase Cloud သို့ အလိုအလျောက် ထည့်သွင်းပြီးပါပြီ!');
+        } else {
+          setSyncStatus('local');
+        }
+      } else if (pulled.schemaMissing) {
+        cloudReadyRef.current = false;
+        setSyncStatus('local');
+      } else {
+        setSyncStatus('error');
+      }
+    };
+
+    initCloud();
+
+    // Auto-pull latest data whenever staff returns to the app tab/window
+    const handleVisibility = async () => {
+      if (document.visibilityState !== 'visible' || !cloudReadyRef.current) return;
+      const { supabaseUrl, supabaseAnonKey } = stateRef.current.settings;
+      const res = await pullStateFromSupabase(supabaseUrl, supabaseAnonKey, stateRef.current);
+      if (!cancelled && res.ok && res.data) {
+        skipNextAutoPushRef.current = true;
+        setState(res.data);
+        setSyncStatus('connected');
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [showToast]);
+
+  // Auto-push any edits to Supabase (debounced 900ms) once connected
+  useEffect(() => {
+    if (skipNextAutoPushRef.current) {
+      skipNextAutoPushRef.current = false;
+      return;
+    }
+    if (!cloudReadyRef.current) return;
+
+    const timer = setTimeout(async () => {
+      setSyncStatus('syncing');
+      const res = await pushStateToSupabase(stateRef.current);
+      setSyncStatus(res.ok ? 'connected' : 'error');
+    }, 900);
+
+    return () => clearTimeout(timer);
   }, [state]);
 
   const activeUser =
@@ -754,6 +843,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...prev,
         batchCosts: prev.batchCosts.filter((c) => c.id !== costId),
       }));
+      if (cloudReadyRef.current) {
+        deleteRowFromSupabase(
+          'batch_costs',
+          costId,
+          stateRef.current.settings.supabaseUrl,
+          stateRef.current.settings.supabaseAnonKey
+        );
+      }
       showToast('ကုန်ကျစရိတ် စာရင်းဖျက်ပြီးပါပြီ');
     },
     [showToast]
@@ -909,6 +1006,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...prev,
         cashTransactions: prev.cashTransactions.filter((t) => t.id !== id),
       }));
+      if (cloudReadyRef.current) {
+        deleteRowFromSupabase(
+          'cash_transactions',
+          id,
+          stateRef.current.settings.supabaseUrl,
+          stateRef.current.settings.supabaseAnonKey
+        );
+      }
       showToast('ငွေစာရင်း ဖျက်ပြီးပါပြီ');
     },
     [showToast]
@@ -1011,34 +1116,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const testCloudConnection = useCallback(async (url: string, anonKey: string) => {
     setSyncStatus('syncing');
     const res = await testSupabaseConnection(url, anonKey);
-    setSyncStatus(res.ok ? 'connected' : 'error');
+    if (res.ok) {
+      cloudReadyRef.current = true;
+      setSyncStatus('connected');
+    } else {
+      cloudReadyRef.current = false;
+      setSyncStatus(res.schemaMissing ? 'local' : 'error');
+    }
     return res;
   }, []);
 
   const syncPushToSupabase = useCallback(async () => {
     setSyncStatus('syncing');
-    const res = await pushStateToSupabase(state);
-    setSyncStatus(res.ok ? 'connected' : 'error');
+    const res = await pushStateToSupabase(stateRef.current);
+    if (res.ok) {
+      cloudReadyRef.current = true;
+      setSyncStatus('connected');
+    } else {
+      setSyncStatus(res.schemaMissing ? 'local' : 'error');
+    }
     showToast(res.message);
     return res;
-  }, [state, showToast]);
+  }, [showToast]);
 
   const syncPullFromSupabase = useCallback(async () => {
     setSyncStatus('syncing');
     const res = await pullStateFromSupabase(
-      state.settings.supabaseUrl,
-      state.settings.supabaseAnonKey,
-      state
+      stateRef.current.settings.supabaseUrl,
+      stateRef.current.settings.supabaseAnonKey,
+      stateRef.current
     );
     if (res.ok && res.data) {
+      cloudReadyRef.current = true;
+      skipNextAutoPushRef.current = true;
       setState(res.data);
       setSyncStatus('connected');
     } else {
-      setSyncStatus('error');
+      setSyncStatus(res.schemaMissing ? 'local' : 'error');
     }
     showToast(res.message);
     return { ok: res.ok, message: res.message };
-  }, [state, showToast]);
+  }, [showToast]);
 
   const exportJsonBackup = useCallback(() => {
     const blob = new Blob([JSON.stringify(state, null, 2)], {

@@ -1,3 +1,4 @@
+import { DEFAULT_SUPABASE_KEY, DEFAULT_SUPABASE_URL } from '../lib/supabase';
 import {
   AppStateData,
   Batch,
@@ -897,8 +898,8 @@ export function createExcelStagingState(): AppStateData {
       defaultCurrency: 'MMK',
       lowStockThreshold: 15,
       isStaging: true,
-      supabaseUrl: import.meta.env.VITE_SUPABASE_URL || '',
-      supabaseAnonKey: import.meta.env.VITE_SUPABASE_ANON_KEY || '',
+      supabaseUrl: DEFAULT_SUPABASE_URL,
+      supabaseAnonKey: DEFAULT_SUPABASE_KEY,
     },
     staffUsers,
     warehouses,
