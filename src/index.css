@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-top: env(safe-area-inset-top, 0px);
+  }
+
+  html,
+  body {
+    font-family: 'Noto Sans Myanmar', 'Inter', system-ui, -apple-system, sans-serif;
+    line-height: 1.6;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: contain;
+  }
+
+  input,
+  select,
+  textarea,
+  button {
+    font-family: inherit;
+  }
+}
+
+/* Touch-friendly scrollbars */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Myanmar typography legibility helpers */
+.mm-num {
+  font-family: 'Inter', 'Noto Sans Myanmar', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: calc(5.5rem + var(--safe-bottom));
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

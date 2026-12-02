@@ -1,0 +1,587 @@
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { AppStateData } from '../types';
+
+let cachedClient: SupabaseClient | null = null;
+let cachedKey = '';
+
+export function getSupabaseClient(url?: string, anonKey?: string): SupabaseClient | null {
+  const resolvedUrl = (url || import.meta.env.VITE_SUPABASE_URL || '').trim();
+  const resolvedKey = (anonKey || import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+
+  if (!resolvedUrl || !resolvedKey || resolvedUrl.includes('your-project-ref')) {
+    return null;
+  }
+
+  const signature = `${resolvedUrl}::${resolvedKey}`;
+  if (cachedClient && cachedKey === signature) {
+    return cachedClient;
+  }
+
+  cachedClient = createClient(resolvedUrl, resolvedKey, {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+    },
+  });
+  cachedKey = signature;
+  return cachedClient;
+}
+
+export async function testSupabaseConnection(
+  url: string,
+  anonKey: string
+): Promise<{ ok: boolean; message: string }> {
+  const client = getSupabaseClient(url, anonKey);
+  if (!client) {
+    return {
+      ok: false,
+      message: 'Supabase URL နှင့် Anon Key ကို မှန်ကန်စွာ ထည့်သွင်းပေးပါ။',
+    };
+  }
+  try {
+    const { error } = await client.from('app_settings').select('id').limit(1);
+    if (error) {
+      if (error.message.includes('relation') || error.code === '42P01') {
+        return {
+          ok: false,
+          message:
+            'ချိတ်ဆက်မှုရသော်လည်း Table မရှိသေးပါ။ supabase/schema.sql ကို Supabase SQL Editor တွင် အရင် Run ပေးပါ။',
+        };
+      }
+      return { ok: false, message: `ချိတ်ဆက်မှုမအောင်မြင်ပါ: ${error.message}` };
+    }
+    return { ok: true, message: 'Supabase နှင့် အောင်မြင်စွာ ချိတ်ဆက်ပြီးပါပြီ!' };
+  } catch (err) {
+    return {
+      ok: false,
+      message: `ချိတ်ဆက်မှု Error: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
+/**
+ * Push current Staging / Local state to Supabase tables (Upsert)
+ * Lets the user test locally and sync all Excel staging data straight into Supabase in 1 click!
+ */
+export async function pushStateToSupabase(
+  state: AppStateData
+): Promise<{ ok: boolean; message: string }> {
+  const client = getSupabaseClient(state.settings.supabaseUrl, state.settings.supabaseAnonKey);
+  if (!client) {
+    return { ok: false, message: 'Supabase URL / Key မထည့်ရသေးပါ။' };
+  }
+
+  try {
+    const ops = [
+      client.from('app_settings').upsert({
+        id: state.settings.id || 'default',
+        company_name: state.settings.companyName,
+        cost_rounding_mode: state.settings.costRoundingMode,
+        default_currency: state.settings.defaultCurrency,
+        low_stock_threshold: state.settings.lowStockThreshold,
+        is_staging: state.settings.isStaging,
+      }),
+      client.from('staff_users').upsert(
+        state.staffUsers.map((u) => ({
+          id: u.id,
+          name: u.name,
+          phone: u.phone,
+          role: u.role,
+          pin_code: u.pinCode,
+          can_view_cost_profit: u.canViewCostProfit,
+          active: u.active,
+        }))
+      ),
+      client.from('warehouses').upsert(
+        state.warehouses.map((w) => ({
+          id: w.id,
+          name: w.name,
+          code: w.code,
+          address: w.address,
+          is_default: w.isDefault,
+          active: w.active,
+        }))
+      ),
+      client.from('contacts').upsert(
+        state.contacts.map((c) => ({
+          id: c.id,
+          name: c.name,
+          phone: c.phone,
+          contact_type: c.contactType,
+          channel: c.channel,
+          address: c.address,
+          default_credit_days: c.defaultCreditDays,
+          notes: c.notes,
+          active: c.active,
+        }))
+      ),
+      client.from('products').upsert(
+        state.products.map((p) => ({
+          id: p.id,
+          sku_code: p.skuCode,
+          name: p.name,
+          category: p.category,
+          unit: p.unit,
+          has_sizes: p.hasSizes,
+          default_sell_price: p.defaultSellPrice,
+          image_url: p.imageUrl || '',
+          active: p.active,
+        }))
+      ),
+      client.from('product_variants').upsert(
+        state.variants.map((v) => ({
+          id: v.id,
+          product_id: v.productId,
+          size_label: v.sizeLabel,
+          barcode: v.barcode || '',
+          sort_order: v.sortOrder,
+        }))
+      ),
+    ];
+
+    for (const res of await Promise.all(ops)) {
+      if (res.error) throw new Error(res.error.message);
+    }
+
+    // Dependent tables in foreign-key order
+    const bRes = await client.from('batches').upsert(
+      state.batches.map((b) => ({
+        id: b.id,
+        batch_code: b.batchCode,
+        round_label: b.roundLabel,
+        product_id: b.productId,
+        supplier_id: b.supplierId || null,
+        order_date: b.orderDate || null,
+        arrival_date: b.arrivalDate || null,
+        status: b.status,
+        split_method: b.splitMethod,
+        total_ordered_qty: b.totalOrderedQty,
+        total_received_qty: b.totalReceivedQty,
+        notes: b.notes,
+      }))
+    );
+    if (bRes.error) throw new Error(bRes.error.message);
+
+    if (state.batchItems.length > 0) {
+      const biRes = await client.from('batch_items').upsert(
+        state.batchItems.map((i) => ({
+          id: i.id,
+          batch_id: i.batchId,
+          variant_id: i.variantId,
+          warehouse_id: i.warehouseId || null,
+          ordered_qty: i.orderedQty,
+          received_qty: i.receivedQty,
+          base_unit_price_original: i.baseUnitPriceOriginal,
+          original_currency: i.originalCurrency,
+          applied_rate: i.appliedRate,
+        }))
+      );
+      if (biRes.error) throw new Error(biRes.error.message);
+    }
+
+    if (state.batchCosts.length > 0) {
+      const bcRes = await client.from('batch_costs').upsert(
+        state.batchCosts.map((c) => ({
+          id: c.id,
+          batch_id: c.batchId,
+          cost_group: c.costGroup,
+          label: c.label,
+          paid_date: c.paidDate,
+          original_currency: c.originalCurrency,
+          original_amount: c.originalAmount,
+          fx_rate_used: c.fxRateUsed,
+          amount_mmk: c.amountMmk,
+          note: c.note,
+        }))
+      );
+      if (bcRes.error) throw new Error(bcRes.error.message);
+    }
+
+    if (state.stockBalances.length > 0) {
+      const sbRes = await client.from('stock_balances').upsert(
+        state.stockBalances.map((s) => ({
+          id: s.id,
+          variant_id: s.variantId,
+          batch_id: s.batchId,
+          warehouse_id: s.warehouseId,
+          qty_on_hand: s.qtyOnHand,
+        }))
+      );
+      if (sbRes.error) throw new Error(sbRes.error.message);
+    }
+
+    if (state.stockMovements.length > 0) {
+      const smRes = await client.from('stock_movements').upsert(
+        state.stockMovements.map((m) => ({
+          id: m.id,
+          move_date: m.moveDate,
+          move_type: m.moveType,
+          variant_id: m.variantId,
+          batch_id: m.batchId || null,
+          from_warehouse_id: m.fromWarehouseId || null,
+          to_warehouse_id: m.toWarehouseId || null,
+          qty: m.qty,
+          ref_no: m.refNo,
+          note: m.note,
+          created_by: m.createdBy,
+        }))
+      );
+      if (smRes.error) throw new Error(smRes.error.message);
+    }
+
+    if (state.sales.length > 0) {
+      const sRes = await client.from('sales').upsert(
+        state.sales.map((s) => ({
+          id: s.id,
+          invoice_no: s.invoiceNo,
+          doc_type: s.docType,
+          status: s.status,
+          sale_date: s.saleDate,
+          customer_id: s.customerId || null,
+          customer_name: s.customerName,
+          warehouse_id: s.warehouseId || null,
+          batch_id: s.batchId || null,
+          total_qty: s.totalQty,
+          unit_sell_price_mmk: s.unitSellPriceMmk,
+          total_sale_mmk: s.totalSaleMmk,
+          total_cost_mmk: s.totalCostMmk,
+          cashback_mmk: s.cashbackMmk,
+          gross_profit_mmk: s.grossProfitMmk,
+          paid_mmk: s.paidMmk,
+          unpaid_mmk: s.unpaidMmk,
+          credit_due_date: s.creditDueDate || null,
+          delivery_site: s.deliverySite || '',
+          notes: s.notes,
+          created_by: s.createdBy,
+        }))
+      );
+      if (sRes.error) throw new Error(sRes.error.message);
+
+      const allItems = state.sales.flatMap((s) => s.items);
+      if (allItems.length > 0) {
+        const siRes = await client.from('sale_items').upsert(
+          allItems.map((it) => ({
+            id: it.id,
+            sale_id: it.saleId,
+            variant_id: it.variantId,
+            batch_id: it.batchId || null,
+            qty: it.qty,
+            returned_qty: it.returnedQty,
+            sell_price_mmk: it.sellPriceMmk,
+            unit_cost_mmk: it.unitCostMmk,
+            line_total_mmk: it.lineTotalMmk,
+            line_profit_mmk: it.lineProfitMmk,
+          }))
+        );
+        if (siRes.error) throw new Error(siRes.error.message);
+      }
+    }
+
+    if (state.rfqProjects.length > 0) {
+      const rRes = await client.from('rfq_projects').upsert(
+        state.rfqProjects.map((r) => ({
+          id: r.id,
+          rfq_ref: r.rfqRef,
+          quote_no: r.quoteNo,
+          customer_id: r.customerId || null,
+          customer_name: r.customerName,
+          revision_no: r.revisionNo,
+          deadline: r.deadline || null,
+          delivery_site: r.deliverySite,
+          scope_summary: r.scopeSummary,
+          annex_ready: r.annexReady,
+          datasheet_ready: r.datasheetReady,
+          warranty_terms: r.warrantyTerms,
+          installation_status: r.installationStatus,
+          estimated_amount_mmk: r.estimatedAmountMmk,
+          notes: r.notes,
+        }))
+      );
+      if (rRes.error) throw new Error(rRes.error.message);
+    }
+
+    if (state.cashTransactions.length > 0) {
+      const ctRes = await client.from('cash_transactions').upsert(
+        state.cashTransactions.map((t) => ({
+          id: t.id,
+          tx_date: t.txDate,
+          direction: t.direction,
+          category: t.category,
+          amount_mmk: t.amountMmk,
+          linked_batch_id: t.linkedBatchId || null,
+          linked_sale_id: t.linkedSaleId || null,
+          note: t.note,
+          extra_ref: t.extraRef || '',
+          created_by: t.createdBy,
+        }))
+      );
+      if (ctRes.error) throw new Error(ctRes.error.message);
+    }
+
+    return {
+      ok: true,
+      message: 'Staging Data အားလုံးကို Supabase Cloud သို့ အောင်မြင်စွာ ပို့ပြီးပါပြီ!',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: `Supabase Sync မအောင်မြင်ပါ: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
+/**
+ * Pull full data from Supabase Cloud into the app
+ */
+export async function pullStateFromSupabase(
+  url: string,
+  anonKey: string,
+  fallback: AppStateData
+): Promise<{ ok: boolean; data?: AppStateData; message: string }> {
+  const client = getSupabaseClient(url, anonKey);
+  if (!client) {
+    return { ok: false, message: 'Supabase URL / Key မရှိသေးပါ။' };
+  }
+
+  try {
+    const [
+      settingsRes,
+      usersRes,
+      whRes,
+      contactsRes,
+      productsRes,
+      variantsRes,
+      batchesRes,
+      batchItemsRes,
+      batchCostsRes,
+      balancesRes,
+      movesRes,
+      salesRes,
+      saleItemsRes,
+      rfqRes,
+      cashRes,
+    ] = await Promise.all([
+      client.from('app_settings').select('*').limit(1),
+      client.from('staff_users').select('*'),
+      client.from('warehouses').select('*'),
+      client.from('contacts').select('*'),
+      client.from('products').select('*'),
+      client.from('product_variants').select('*').order('sort_order'),
+      client.from('batches').select('*').order('order_date', { ascending: false }),
+      client.from('batch_items').select('*'),
+      client.from('batch_costs').select('*').order('paid_date', { ascending: false }),
+      client.from('stock_balances').select('*'),
+      client.from('stock_movements').select('*').order('move_date', { ascending: false }),
+      client.from('sales').select('*').order('sale_date', { ascending: false }),
+      client.from('sale_items').select('*'),
+      client.from('rfq_projects').select('*'),
+      client.from('cash_transactions').select('*').order('tx_date', { ascending: false }),
+    ]);
+
+    if (batchesRes.error) throw new Error(batchesRes.error.message);
+
+    if (!productsRes.data || productsRes.data.length === 0) {
+      return {
+        ok: false,
+        message: 'Supabase တွင် Data မရှိသေးပါ။ "Staging Data ပို့မည်" ခလုတ်ဖြင့် အရင်ထည့်သွင်းနိုင်ပါသည်။',
+      };
+    }
+
+    const sRow = settingsRes.data?.[0];
+    const itemsBySale = new Map<string, typeof fallback.sales[number]['items']>();
+    for (const row of saleItemsRes.data || []) {
+      const list = itemsBySale.get(row.sale_id) || [];
+      list.push({
+        id: row.id,
+        saleId: row.sale_id,
+        variantId: row.variant_id,
+        batchId: row.batch_id || undefined,
+        qty: Number(row.qty),
+        returnedQty: Number(row.returned_qty || 0),
+        sellPriceMmk: Number(row.sell_price_mmk),
+        unitCostMmk: Number(row.unit_cost_mmk),
+        lineTotalMmk: Number(row.line_total_mmk),
+        lineProfitMmk: Number(row.line_profit_mmk),
+      });
+      itemsBySale.set(row.sale_id, list);
+    }
+
+    const pulled: AppStateData = {
+      settings: sRow
+        ? {
+            id: sRow.id,
+            companyName: sRow.company_name,
+            costRoundingMode: sRow.cost_rounding_mode,
+            defaultCurrency: 'MMK',
+            lowStockThreshold: Number(sRow.low_stock_threshold || 15),
+            isStaging: Boolean(sRow.is_staging),
+            supabaseUrl: url,
+            supabaseAnonKey: anonKey,
+          }
+        : { ...fallback.settings, supabaseUrl: url, supabaseAnonKey: anonKey },
+      staffUsers: (usersRes.data || []).map((u) => ({
+        id: u.id,
+        name: u.name,
+        phone: u.phone || '',
+        role: u.role,
+        pinCode: u.pin_code || '1234',
+        canViewCostProfit: Boolean(u.can_view_cost_profit),
+        active: Boolean(u.active),
+      })),
+      warehouses: (whRes.data || []).map((w) => ({
+        id: w.id,
+        name: w.name,
+        code: w.code,
+        address: w.address || '',
+        isDefault: Boolean(w.is_default),
+        active: Boolean(w.active),
+      })),
+      contacts: (contactsRes.data || []).map((c) => ({
+        id: c.id,
+        name: c.name,
+        phone: c.phone || '',
+        contactType: c.contact_type,
+        channel: c.channel || 'wholesale',
+        address: c.address || '',
+        defaultCreditDays: Number(c.default_credit_days || 0),
+        notes: c.notes || '',
+        active: Boolean(c.active),
+      })),
+      products: (productsRes.data || []).map((p) => ({
+        id: p.id,
+        skuCode: p.sku_code,
+        name: p.name,
+        category: p.category,
+        unit: p.unit,
+        hasSizes: Boolean(p.has_sizes),
+        defaultSellPrice: Number(p.default_sell_price),
+        imageUrl: p.image_url || '',
+        active: Boolean(p.active),
+      })),
+      variants: (variantsRes.data || []).map((v) => ({
+        id: v.id,
+        productId: v.product_id,
+        sizeLabel: v.size_label,
+        barcode: v.barcode || '',
+        sortOrder: Number(v.sort_order || 0),
+      })),
+      batches: (batchesRes.data || []).map((b) => ({
+        id: b.id,
+        batchCode: b.batch_code,
+        roundLabel: b.round_label || '',
+        productId: b.product_id,
+        supplierId: b.supplier_id || undefined,
+        orderDate: b.order_date || '',
+        arrivalDate: b.arrival_date || undefined,
+        status: b.status,
+        splitMethod: b.split_method || 'by_quantity',
+        totalOrderedQty: Number(b.total_ordered_qty || 0),
+        totalReceivedQty: Number(b.total_received_qty || 0),
+        notes: b.notes || '',
+      })),
+      batchItems: (batchItemsRes.data || []).map((i) => ({
+        id: i.id,
+        batchId: i.batch_id,
+        variantId: i.variant_id,
+        warehouseId: i.warehouse_id || undefined,
+        orderedQty: Number(i.ordered_qty || 0),
+        receivedQty: Number(i.received_qty || 0),
+        baseUnitPriceOriginal: Number(i.base_unit_price_original || 0),
+        originalCurrency: i.original_currency || 'CNY',
+        appliedRate: Number(i.applied_rate || 1),
+      })),
+      batchCosts: (batchCostsRes.data || []).map((c) => ({
+        id: c.id,
+        batchId: c.batch_id,
+        costGroup: c.cost_group,
+        label: c.label,
+        paidDate: c.paid_date,
+        originalCurrency: c.original_currency || 'MMK',
+        originalAmount: Number(c.original_amount || 0),
+        fxRateUsed: Number(c.fx_rate_used || 1),
+        amountMmk: Number(c.amount_mmk || 0),
+        note: c.note || '',
+      })),
+      stockBalances: (balancesRes.data || []).map((s) => ({
+        id: s.id,
+        variantId: s.variant_id,
+        batchId: s.batch_id,
+        warehouseId: s.warehouse_id,
+        qtyOnHand: Number(s.qty_on_hand || 0),
+      })),
+      stockMovements: (movesRes.data || []).map((m) => ({
+        id: m.id,
+        moveDate: m.move_date,
+        moveType: m.move_type,
+        variantId: m.variant_id,
+        batchId: m.batch_id || undefined,
+        fromWarehouseId: m.from_warehouse_id || undefined,
+        toWarehouseId: m.to_warehouse_id || undefined,
+        qty: Number(m.qty || 0),
+        refNo: m.ref_no || '',
+        note: m.note || '',
+        createdBy: m.created_by || 'Owner',
+      })),
+      sales: (salesRes.data || []).map((s) => ({
+        id: s.id,
+        invoiceNo: s.invoice_no,
+        docType: s.doc_type,
+        status: s.status,
+        saleDate: s.sale_date,
+        customerId: s.customer_id || undefined,
+        customerName: s.customer_name,
+        warehouseId: s.warehouse_id || undefined,
+        batchId: s.batch_id || undefined,
+        totalQty: Number(s.total_qty || 0),
+        unitSellPriceMmk: Number(s.unit_sell_price_mmk || 0),
+        totalSaleMmk: Number(s.total_sale_mmk || 0),
+        totalCostMmk: Number(s.total_cost_mmk || 0),
+        cashbackMmk: Number(s.cashback_mmk || 0),
+        grossProfitMmk: Number(s.gross_profit_mmk || 0),
+        paidMmk: Number(s.paid_mmk || 0),
+        unpaidMmk: Number(s.unpaid_mmk || 0),
+        creditDueDate: s.credit_due_date || undefined,
+        deliverySite: s.delivery_site || '',
+        notes: s.notes || '',
+        createdBy: s.created_by || 'Owner',
+        items: itemsBySale.get(s.id) || [],
+      })),
+      rfqProjects: (rfqRes.data || []).map((r) => ({
+        id: r.id,
+        rfqRef: r.rfq_ref,
+        quoteNo: r.quote_no,
+        customerId: r.customer_id || undefined,
+        customerName: r.customer_name,
+        revisionNo: Number(r.revision_no || 1),
+        deadline: r.deadline || '',
+        deliverySite: r.delivery_site || '',
+        scopeSummary: r.scope_summary || '',
+        annexReady: Boolean(r.annex_ready),
+        datasheetReady: Boolean(r.datasheet_ready),
+        warrantyTerms: r.warranty_terms || '',
+        installationStatus: r.installation_status,
+        estimatedAmountMmk: Number(r.estimated_amount_mmk || 0),
+        notes: r.notes || '',
+      })),
+      cashTransactions: (cashRes.data || []).map((t) => ({
+        id: t.id,
+        txDate: t.tx_date,
+        direction: t.direction,
+        category: t.category,
+        amountMmk: Number(t.amount_mmk || 0),
+        linkedBatchId: t.linked_batch_id || undefined,
+        linkedSaleId: t.linked_sale_id || undefined,
+        note: t.note || '',
+        extraRef: t.extra_ref || '',
+        createdBy: t.created_by || 'Owner',
+      })),
+    };
+
+    return { ok: true, data: pulled, message: 'Supabase မှ Data များ ပြန်ဆွဲယူပြီးပါပြီ!' };
+  } catch (err) {
+    return {
+      ok: false,
+      message: `Data ဆွဲယူရာတွင် Error ဖြစ်နေသည်: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
