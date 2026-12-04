@@ -501,7 +501,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem(USER_KEY, id);
   }, []);
 
-  // Helper to adjust stock balance cleanly
+  // Helper to adjust stock balance cleanly (with same-warehouse fallback on deductions)
   const adjustBalanceInArray = (
     balances: AppStateData['stockBalances'],
     variantId: string,
@@ -509,23 +509,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     warehouseId: string,
     delta: number
   ) => {
-    const next = [...balances];
+    const next = balances.map((b) => ({ ...b }));
     const idx = next.findIndex(
       (b) =>
         b.variantId === variantId &&
         b.batchId === batchId &&
         b.warehouseId === warehouseId
     );
-    if (idx >= 0) {
-      next[idx] = { ...next[idx], qtyOnHand: Math.max(0, next[idx].qtyOnHand + delta) };
-    } else if (delta > 0) {
-      next.push({
-        id: generateId('sb'),
-        variantId,
-        batchId,
-        warehouseId,
-        qtyOnHand: delta,
-      });
+
+    if (delta >= 0) {
+      if (idx >= 0) {
+        next[idx].qtyOnHand += delta;
+      } else if (delta > 0) {
+        next.push({
+          id: generateId('sb'),
+          variantId,
+          batchId,
+          warehouseId,
+          qtyOnHand: delta,
+        });
+      }
+      return next;
+    }
+
+    // Deduction (delta < 0): deduct from exact batch first, then fall back to any batch in same warehouse
+    let remaining = Math.abs(delta);
+    if (idx >= 0 && next[idx].qtyOnHand > 0) {
+      const take = Math.min(next[idx].qtyOnHand, remaining);
+      next[idx].qtyOnHand -= take;
+      remaining -= take;
+    }
+    if (remaining > 0) {
+      for (let i = 0; i < next.length && remaining > 0; i++) {
+        if (i === idx) continue;
+        if (
+          next[i].variantId === variantId &&
+          next[i].warehouseId === warehouseId &&
+          next[i].qtyOnHand > 0
+        ) {
+          const take = Math.min(next[i].qtyOnHand, remaining);
+          next[i].qtyOnHand -= take;
+          remaining -= take;
+        }
+      }
+    }
+    // Final fallback: if still remaining and warehouse had 0, deduct from any other warehouse with stock
+    if (remaining > 0) {
+      for (let i = 0; i < next.length && remaining > 0; i++) {
+        if (next[i].variantId === variantId && next[i].qtyOnHand > 0) {
+          const take = Math.min(next[i].qtyOnHand, remaining);
+          next[i].qtyOnHand -= take;
+          remaining -= take;
+        }
+      }
     }
     return next;
   };
