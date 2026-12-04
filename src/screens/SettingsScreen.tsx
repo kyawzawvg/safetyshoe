@@ -518,8 +518,9 @@ export const SettingsScreen: React.FC = () => {
         </div>
       </div>
 
-      {/* 2A. GOOGLE SHEETS 2-WAY LIVE SYNC */}
-      <div className="bg-white rounded-2xl border-2 border-emerald-200 p-5 shadow-xs space-y-4">
+      {/* 2A. GOOGLE SHEETS 2-WAY LIVE SYNC + ACTIVITY LOG (SIDE BY SIDE) */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-start">
+      <div className="xl:col-span-2 bg-white rounded-2xl border-2 border-emerald-200 p-5 shadow-xs space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
             <h2 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
@@ -673,6 +674,41 @@ export const SettingsScreen: React.FC = () => {
             </div>
           )}
         </div>
+      </div>
+
+      {/* ACTIVITY LOG (RIGHT NEXT TO SYNC) */}
+      <div className="bg-white rounded-2xl border-2 border-indigo-200 p-5 shadow-xs space-y-3">
+        <h2 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
+          <History className="w-5 h-5 text-indigo-600 shrink-0" />
+          {lang === 'en'
+            ? `Activity Log (${state.activityLogs?.length || 0})`
+            : `လုပ်ဆောင်ချက် မှတ်တမ်း (${state.activityLogs?.length || 0})`}
+        </h2>
+        {!state.activityLogs || state.activityLogs.length === 0 ? (
+          <p className="text-xs text-slate-400 leading-relaxed">
+            {lang === 'en'
+              ? 'No activity recorded yet. Edits, voids, and password changes will appear here.'
+              : 'မှတ်တမ်းမရှိသေးပါ — ဘောက်ချာပြင်/ဖျက်ခြင်းနှင့် Password ပြောင်းလဲမှုများ ဤနေရာတွင် ပေါ်ပါမည်။'}
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto text-xs pr-1">
+            {state.activityLogs.slice(0, 50).map((log) => (
+              <div key={log.id} className="py-2 flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="font-bold text-slate-900">{log.action}</span>{' '}
+                  <span className="text-slate-600">— {log.detail}</span>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    {log.actorName} ({log.actorRole})
+                  </div>
+                </div>
+                <span className="text-[11px] text-slate-400 shrink-0 mm-num">
+                  {new Date(log.timestamp).toLocaleString()}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
       </div>
 
       {/* 2B. SUPABASE CLOUD CONNECTION & STAGING SYNC */}
@@ -1143,40 +1179,6 @@ export const SettingsScreen: React.FC = () => {
           </label>
         </div>
       </div>
-
-          {/* 6. ACTIVITY LOG (MICHAEL / OWNER ONLY) */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
-            <h2 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-              <History className="w-5 h-5 text-indigo-600" />
-              {lang === 'en'
-                ? `Activity Log (${state.activityLogs?.length || 0})`
-                : `လုပ်ဆောင်ချက် မှတ်တမ်း (${state.activityLogs?.length || 0})`}
-            </h2>
-            {!state.activityLogs || state.activityLogs.length === 0 ? (
-              <p className="text-xs text-slate-400">
-                {lang === 'en'
-                  ? 'No activity recorded yet. Edits, voids, and password changes will appear here.'
-                  : 'မှတ်တမ်းမရှိသေးပါ — ဘောက်ချာပြင်/ဖျက်ခြင်းနှင့် Password ပြောင်းလဲမှုများ ဤနေရာတွင် ပေါ်ပါမည်။'}
-              </p>
-            ) : (
-              <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto text-xs">
-                {state.activityLogs.slice(0, 50).map((log) => (
-                  <div key={log.id} className="py-2 flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="font-bold text-slate-900">{log.action}</span>{' '}
-                      <span className="text-slate-600">— {log.detail}</span>
-                      <div className="text-[11px] text-slate-400 mt-0.5">
-                        {log.actorName} ({log.actorRole})
-                      </div>
-                    </div>
-                    <span className="text-[11px] text-slate-400 shrink-0 mm-num">
-                      {new Date(log.timestamp).toLocaleString()}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
         </>
       )}
     </div>

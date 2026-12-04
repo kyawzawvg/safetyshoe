@@ -19,6 +19,7 @@ import {
   RefreshCw,
   FileSpreadsheet,
   LogOut,
+  History,
 } from 'lucide-react';
 import { ScreenId } from '../types';
 import { useAppStore } from '../store/AppStore';
@@ -66,6 +67,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
     logout,
   } = useAppStore();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
   const [apkUpdateVersion, setApkUpdateVersion] = useState<string | null>(null);
 
   const isNativeApp = Boolean(
@@ -278,6 +280,25 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
               </span>
             </button>
 
+            {/* Activity Log Quick Button (Owner Only, right next to Sync) */}
+            {activeUser.role === 'owner' && (
+              <button
+                onClick={() => setActivityOpen(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-semibold bg-indigo-500/20 text-indigo-200 lg:bg-indigo-50 lg:text-indigo-700 border border-indigo-400/30 lg:border-indigo-200 hover:bg-indigo-100 lg:hover:bg-indigo-100 transition cursor-pointer"
+                title={lang === 'en' ? 'Activity Log' : 'လုပ်ဆောင်ချက် မှတ်တမ်း'}
+              >
+                <History className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">
+                  {lang === 'en' ? 'Log' : 'မှတ်တမ်း'}
+                </span>
+                {(state.activityLogs?.length || 0) > 0 && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-extrabold rounded-full bg-indigo-600 text-white mm-num">
+                    {state.activityLogs?.length}
+                  </span>
+                )}
+              </button>
+            )}
+
             <button
               onClick={() => onNavigate('settings')}
               className="hidden md:inline-flex items-center gap-1.5 text-xs bg-slate-800 lg:bg-slate-100 text-slate-200 lg:text-slate-700 px-3 py-1.5 rounded-full font-medium hover:opacity-90 cursor-pointer"
@@ -404,6 +425,62 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
                 {t('download_apk_long')}
               </a>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Activity Log Modal (Owner Only) */}
+      {activityOpen && activeUser.role === 'owner' && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 no-print"
+          onClick={() => setActivityOpen(false)}
+        >
+          <div
+            className="w-full max-w-xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div className="flex items-center gap-2 font-extrabold text-base text-slate-900">
+                <History className="w-5 h-5 text-indigo-600" />
+                <span>
+                  {lang === 'en'
+                    ? `Activity Log (${state.activityLogs?.length || 0})`
+                    : `လုပ်ဆောင်ချက် မှတ်တမ်း (${state.activityLogs?.length || 0})`}
+                </span>
+              </div>
+              <button
+                onClick={() => setActivityOpen(false)}
+                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 max-h-[70vh] overflow-y-auto">
+              {!state.activityLogs || state.activityLogs.length === 0 ? (
+                <p className="text-sm text-slate-500 text-center py-8">
+                  {lang === 'en'
+                    ? 'No activity recorded yet. Edits, voids, and password changes will appear here.'
+                    : 'မှတ်တမ်းမရှိသေးပါ — ဘောက်ချာပြင်/ဖျက်ခြင်းနှင့် Password ပြောင်းလဲမှုများ ဤနေရာတွင် ပေါ်ပါမည်။'}
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100 text-xs">
+                  {state.activityLogs.slice(0, 80).map((log) => (
+                    <div key={log.id} className="py-2.5 flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className="font-bold text-slate-900">{log.action}</span>{' '}
+                        <span className="text-slate-600">— {log.detail}</span>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          {log.actorName} ({log.actorRole})
+                        </div>
+                      </div>
+                      <span className="text-[11px] text-slate-400 shrink-0 mm-num">
+                        {new Date(log.timestamp).toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
