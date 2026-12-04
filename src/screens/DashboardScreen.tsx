@@ -25,7 +25,7 @@ interface Props {
 }
 
 export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
-  const { state, t, canViewCostProfit } = useAppStore();
+  const { state, t, lang, canViewCostProfit } = useAppStore();
 
   const totalOnHand = state.stockBalances.reduce((s, b) => s + b.qtyOnHand, 0);
   const warehouseTotals = state.warehouses
@@ -56,6 +56,11 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
   const unpaidSales = state.sales.filter(
     (s) => s.docType === 'sale' && s.status !== 'cancelled' && s.unpaidMmk > 0
   );
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const overdueSales = unpaidSales.filter(
+    (s) => s.creditDueDate && s.creditDueDate < todayStr
+  );
+  const overdueTotalMmk = overdueSales.reduce((sum, s) => sum + s.unpaidMmk, 0);
 
   const orderedBatches = state.batches.filter((b) => b.status === 'ordered');
 
@@ -105,6 +110,34 @@ export const DashboardScreen: React.FC<Props> = ({ onNavigate }) => {
           </button>
         )}
       </div>
+
+      {/* Overdue Credit Alert Banner */}
+      {overdueSales.length > 0 && (
+        <div
+          onClick={() => onNavigate('sales')}
+          className="bg-rose-50 border-2 border-rose-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:bg-rose-100/70 transition"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-extrabold text-sm text-rose-800">
+                {lang === 'en'
+                  ? `Overdue Credit Alert: ${overdueSales.length} Invoice(s) Past Due!`
+                  : `အကြွေးရက်ကျော် သတိပေးချက် — ဘောက်ချာ (${overdueSales.length}) စောင် ရက်ကျော်နေပါသည်!`}
+              </div>
+              <div className="text-xs text-rose-700 mt-0.5">
+                {overdueSales
+                  .slice(0, 3)
+                  .map((s) => `${s.customerName} (#${s.invoiceNo}, Due ${s.creditDueDate})`)
+                  .join(' • ')}
+              </div>
+            </div>
+          </div>
+          <div className="font-extrabold text-base text-rose-700 mm-num shrink-0">
+            {formatMmk(overdueTotalMmk)}
+          </div>
+        </div>
+      )}
 
       {/* Main KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">

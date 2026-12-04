@@ -289,6 +289,9 @@ function applyOp_(vSh, cSh, op) {
     case 'upsert_sale':
       applySale_(vSh, cSh, op.data || op);
       break;
+    case 'void_sale':
+      applyVoidSale_(vSh, op.data || op);
+      break;
     case 'upsert_cash':
       applyCash_(cSh, op.data || op);
       break;
@@ -407,10 +410,20 @@ function readOriginalSnapshot_(vSh, cSh) {
       var colLet = colToLetter_(c + 1);
       var saleId = inv ? ('inv_' + inv) : ('vgd_b' + blk.idx + '_' + colLet);
 
-      // Check optional note in row below Invoice No
-      var noteBelow = (c >= 10 && blk.expRow - 2 < vGrid.length)
+      // Check optional note in row below Invoice No (also carries Unpaid / Due metadata for 2-way sync!)
+      var noteBelow = (c >= 10 && blk.invRow < vGrid.length)
         ? String(vGrid[blk.invRow][c] || '').trim()
         : '';
+
+      var unpaidAmt = 0;
+      var creditDue = '';
+      if (noteBelow) {
+        var uMatch = noteBelow.match(/Unpaid:\s*([\d,]+)/i);
+        if (uMatch) unpaidAmt = num_(uMatch[1].replace(/,/g, ''));
+        var dMatch = noteBelow.match(/Due:\s*(\d{4}-\d{2}-\d{2})/i);
+        if (dMatch) creditDue = dMatch[1];
+      }
+      var actualPaid = Math.max(0, paid - unpaidAmt);
 
       if (cleanName) {
         var key = cleanName.toLowerCase();
@@ -444,9 +457,10 @@ function readOriginalSnapshot_(vSh, cSh) {
         totalCost: qtySum * batchUnitCost,
         cashback: 0,
         grossProfit: profit,
-        paid: paid,
-        unpaid: 0,
-        paymentStatus: paid > 0 ? 'Paid' : 'Sample/Gift',
+        paid: actualPaid,
+        unpaid: unpaidAmt,
+        creditDueDate: creditDue,
+        paymentStatus: paid === 0 ? 'Sample/Gift' : (unpaidAmt > 0 ? (actualPaid > 0 ? 'Partial' : 'Unpaid') : 'Paid'),
         notes: noteBelow,
       });
     }
@@ -609,6 +623,48 @@ function applySale_(vSh, cSh, s) {
   ]);
   if (dtVal) {
     vSh.getRange(blk.dateRow, targetCol).setNumberFormat('dd-mmm-yyyy');
+  }
+
+  // Store Unpaid/Credit metadata cleanly in row right below Invoice No (col >= L / 12 so col J/K summary stays untouched)
+  if (targetCol >= 12) {
+    var totalExpected = 0;
+    for (var qi = 0; qi < 10; qi++) totalExpected += num_(sizes[qi]);
+    var totalSaleAmt = totalExpected * num_(s.sellRate);
+    var paidAmt = s.paid !== undefined ? num_(s.paid) : totalSaleAmt;
+    var unpaidAmt = Math.max(0, totalSaleAmt - paidAmt);
+    var notePieces = [];
+    if (unpaidAmt > 0) notePieces.push('Unpaid: ' + Math.round(unpaidAmt));
+    if (s.creditDueDate && unpaidAmt > 0) notePieces.push('Due: ' + s.creditDueDate);
+    if (s.notes) {
+      var cleanUserNote = String(s.notes)
+        .replace(/Unpaid:\s*[\d,]+\s*\|?/gi, '')
+        .replace(/Due:\s*\d{4}-\d{2}-\d{2}\s*\|?/gi, '')
+        .trim();
+      if (cleanUserNote) notePieces.push(cleanUserNote);
+    }
+    vSh.getRange(blk.invRow + 1, targetCol).setValue(notePieces.join(' | '));
+  }
+}
+
+function applyVoidSale_(vSh, data) {
+  var inv = String(data.invoiceNo || '').trim();
+  if (!inv) return;
+  for (var bi = 0; bi < BATCH_BLOCKS.length; bi++) {
+    var blk = BATCH_BLOCKS[bi];
+    var startCol = blk.hasLostCol ? 11 : 10;
+    var numCols = 50 - startCol + 1;
+    var invRow = vSh.getRange(blk.invRow, startCol, 1, numCols).getValues()[0];
+    for (var i = 0; i < numCols; i++) {
+      if (String(invRow[i] || '').trim() === inv) {
+        var col = startCol + i;
+        vSh.getRange(blk.headerRow, col).setValue('');
+        vSh.getRange(blk.sizeStart, col, 10, 1).clearContent();
+        vSh.getRange(blk.rateRow, col).setValue('');
+        vSh.getRange(blk.dateRow, col).setValue('');
+        vSh.getRange(blk.invRow, col).setValue('');
+        if (col >= 12) vSh.getRange(blk.invRow + 1, col).setValue('');
+      }
+    }
   }
 }
 

@@ -596,8 +596,16 @@ export async function pullStateFromSupabase(
             googleSheetSyncKey: fallback.settings.googleSheetSyncKey || '',
             googleSheetAutoSync: fallback.settings.googleSheetAutoSync !== false,
             googleSheetLastSyncAt: fallback.settings.googleSheetLastSyncAt,
+            companyLogoDataUrl: fallback.settings.companyLogoDataUrl,
+            companyAddress: fallback.settings.companyAddress,
+            companyPhone: fallback.settings.companyPhone,
+            companyEmail: fallback.settings.companyEmail,
+            companyBankInfo: fallback.settings.companyBankInfo,
+            invoiceTerms: fallback.settings.invoiceTerms,
+            quotationTerms: fallback.settings.quotationTerms,
           }
         : { ...fallback.settings, supabaseUrl: resolvedUrl, supabaseAnonKey: resolvedKey },
+      activityLogs: fallback.activityLogs || [],
       staffUsers: (usersRes.data || []).map((u) => ({
         id: u.id,
         name: u.name,

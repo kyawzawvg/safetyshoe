@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
 import {
+  ActivityLog,
   AppLanguage,
   AppSettings,
   AppStateData,
@@ -135,9 +136,25 @@ export interface AppContextValue {
     userId: string,
     active: boolean
   ) => Promise<{ ok: boolean; message: string }>;
+  changeOwnPassword: (
+    currentPassword: string,
+    newPassword: string
+  ) => Promise<{ ok: boolean; message: string }>;
 
   // Business Actions
   createSale: (payload: NewSalePayload) => Sale;
+  editSale: (
+    saleId: string,
+    patch: {
+      customerName?: string;
+      saleDate?: string;
+      unitSellPriceMmk?: number;
+      cashbackMmk?: number;
+      creditDueDate?: string;
+      notes?: string;
+    }
+  ) => { ok: boolean; message: string };
+  voidSale: (saleId: string, reason: string) => { ok: boolean; message: string };
   collectSalePayment: (saleId: string, amountMmk: number, note?: string) => void;
   returnSaleItem: (saleId: string, saleItemId: string, returnQty: number, note: string) => void;
   convertQuoteToSale: (saleId: string) => void;
@@ -855,6 +872,232 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { ok: true, message: msg };
     },
     [activeUser, lang, showToast]
+  );
+
+  const appendActivity = useCallback(
+    (action: string, detail: string) => {
+      const entry: ActivityLog = {
+        id: generateId('act'),
+        timestamp: new Date().toISOString(),
+        actorName: activeUser?.name || 'System',
+        actorRole: activeUser?.role || 'owner',
+        action,
+        detail,
+      };
+      setState((prev) => ({
+        ...prev,
+        activityLogs: [entry, ...(prev.activityLogs || [])].slice(0, 200),
+      }));
+    },
+    [activeUser]
+  );
+
+  const changeOwnPassword = useCallback(
+    async (
+      currentPassword: string,
+      newPassword: string
+    ): Promise<{ ok: boolean; message: string }> => {
+      if (!activeUser) return { ok: false, message: 'Not logged in' };
+      if (!newPassword || newPassword.length < 4) {
+        return {
+          ok: false,
+          message:
+            lang === 'en'
+              ? 'New password must be at least 4 characters.'
+              : 'Password အသစ်သည် အနည်းဆုံး ၄ လုံး ရှိရပါမည်။',
+        };
+      }
+      const valid = await verifyPassword(currentPassword, activeUser.pinCode);
+      if (!valid) {
+        return {
+          ok: false,
+          message:
+            lang === 'en'
+              ? 'Current password is incorrect.'
+              : 'လက်ရှိ Password မှားနေပါသည်။',
+        };
+      }
+      const hashed = await hashPassword(newPassword);
+      const updated: StaffUser = { ...activeUser, pinCode: hashed };
+      setState((prev) => ({
+        ...prev,
+        staffUsers: prev.staffUsers.map((u) => (u.id === updated.id ? updated : u)),
+      }));
+      const { supabaseUrl, supabaseAnonKey } = stateRef.current.settings;
+      await upsertStaffUsersToSupabase([updated], supabaseUrl, supabaseAnonKey);
+      appendActivity('Password Changed', `${updated.name} changed own password`);
+      const msg =
+        lang === 'en'
+          ? 'Your password has been updated!'
+          : 'သင့် Password ကို ပြောင်းလဲသိမ်းဆည်းပြီးပါပြီ!';
+      showToast(msg);
+      return { ok: true, message: msg };
+    },
+    [activeUser, lang, showToast, appendActivity]
+  );
+
+  const editSale = useCallback(
+    (
+      saleId: string,
+      patch: {
+        customerName?: string;
+        saleDate?: string;
+        unitSellPriceMmk?: number;
+        cashbackMmk?: number;
+        creditDueDate?: string;
+        notes?: string;
+      }
+    ): { ok: boolean; message: string } => {
+      if (activeUser?.role !== 'owner') {
+        return {
+          ok: false,
+          message:
+            lang === 'en'
+              ? 'Only Michael (Owner) can edit vouchers.'
+              : 'ဘောက်ချာပြင်ဆင်ခြင်းကို Michael (Owner) အကောင့်မှသာ ပြုလုပ်နိုင်ပါသည်။',
+        };
+      }
+      const prev = stateRef.current;
+      const target = prev.sales.find((s) => s.id === saleId);
+      if (!target) return { ok: false, message: 'Sale not found' };
+
+      const nextPrice =
+        patch.unitSellPriceMmk !== undefined ? patch.unitSellPriceMmk : target.unitSellPriceMmk;
+      const nextCashback =
+        patch.cashbackMmk !== undefined ? patch.cashbackMmk : target.cashbackMmk;
+
+      const nextItems = target.items.map((it) => {
+        const netQty = Math.max(0, it.qty - it.returnedQty);
+        const lineTotal = netQty * nextPrice;
+        const lineProfit = lineTotal - netQty * it.unitCostMmk;
+        return {
+          ...it,
+          sellPriceMmk: nextPrice,
+          lineTotalMmk: lineTotal,
+          lineProfitMmk: lineProfit,
+        };
+      });
+
+      const totalQty = nextItems.reduce((s, i) => s + Math.max(0, i.qty - i.returnedQty), 0);
+      const totalSaleMmk = nextItems.reduce((s, i) => s + i.lineTotalMmk, 0);
+      const totalCostMmk = nextItems.reduce(
+        (s, i) => s + Math.max(0, i.qty - i.returnedQty) * i.unitCostMmk,
+        0
+      );
+      const grossProfitMmk = totalSaleMmk - totalCostMmk - nextCashback;
+      const paidMmk = Math.min(totalSaleMmk, target.paidMmk);
+      const unpaidMmk = target.docType === 'quotation' ? 0 : Math.max(0, totalSaleMmk - paidMmk);
+
+      const updated: Sale = {
+        ...target,
+        customerName: patch.customerName?.trim() || target.customerName,
+        saleDate: patch.saleDate || target.saleDate,
+        unitSellPriceMmk: nextPrice,
+        cashbackMmk: nextCashback,
+        creditDueDate: patch.creditDueDate !== undefined ? patch.creditDueDate : target.creditDueDate,
+        notes: patch.notes !== undefined ? patch.notes : target.notes,
+        items: nextItems,
+        totalQty,
+        totalSaleMmk,
+        totalCostMmk,
+        grossProfitMmk,
+        paidMmk,
+        unpaidMmk,
+      };
+
+      setState((curr) => ({
+        ...curr,
+        sales: curr.sales.map((s) => (s.id === saleId ? updated : s)),
+      }));
+
+      if (updated.docType !== 'quotation') {
+        enqueueGoogleSheetOps(
+          buildSheetSalePayloads(updated, prev).map(
+            (data): GoogleSheetOp => ({ action: 'upsert_sale', data })
+          )
+        );
+      }
+      appendActivity(
+        'Sale Edited',
+        `#${updated.invoiceNo} (${updated.customerName}) — ${updated.totalSaleMmk.toLocaleString()} Ks`
+      );
+      const msg =
+        lang === 'en'
+          ? `Voucher #${updated.invoiceNo} updated`
+          : `ဘောက်ချာ #${updated.invoiceNo} ပြင်ဆင်ပြီးပါပြီ`;
+      showToast(msg);
+      return { ok: true, message: msg };
+    },
+    [activeUser, lang, showToast, enqueueGoogleSheetOps, appendActivity]
+  );
+
+  const voidSale = useCallback(
+    (saleId: string, reason: string): { ok: boolean; message: string } => {
+      if (activeUser?.role !== 'owner') {
+        return {
+          ok: false,
+          message:
+            lang === 'en'
+              ? 'Only Michael (Owner) can void vouchers.'
+              : 'ဘောက်ချာပယ်ဖျက်ခြင်းကို Michael (Owner) အကောင့်မှသာ ပြုလုပ်နိုင်ပါသည်။',
+        };
+      }
+      const prev = stateRef.current;
+      const target = prev.sales.find((s) => s.id === saleId);
+      if (!target) return { ok: false, message: 'Sale not found' };
+
+      let nextBalances = prev.stockBalances;
+      const restoreMoves: StockMovement[] = [];
+      const whId = target.warehouseId || prev.warehouses[0]?.id || 'wh_dsk';
+
+      if (target.docType !== 'quotation') {
+        for (const it of target.items) {
+          const netQty = Math.max(0, it.qty - it.returnedQty);
+          if (netQty <= 0) continue;
+          const bId = it.batchId || target.batchId || 'bat_8';
+          nextBalances = adjustBalanceInArray(nextBalances, it.variantId, bId, whId, netQty);
+          restoreMoves.push({
+            id: generateId('mv'),
+            moveDate: todayIso(),
+            moveType: 'return_in',
+            variantId: it.variantId,
+            batchId: bId,
+            toWarehouseId: whId,
+            qty: netQty,
+            refNo: `VOID-${target.invoiceNo}`,
+            note: reason || `Voided #${target.invoiceNo}`,
+            createdBy: activeUser.name,
+          });
+        }
+      }
+
+      setState((curr) => ({
+        ...curr,
+        sales: curr.sales.filter((s) => s.id !== saleId),
+        stockBalances: nextBalances,
+        stockMovements: [...restoreMoves, ...curr.stockMovements],
+        cashTransactions: curr.cashTransactions.filter((tx) => tx.linkedSaleId !== saleId),
+      }));
+
+      if (target.docType !== 'quotation') {
+        const nextSnap: AppStateData = { ...prev, stockBalances: nextBalances };
+        enqueueGoogleSheetOps([
+          { action: 'void_sale', data: { invoiceNo: target.invoiceNo } },
+          { action: 'update_stock', data: buildSheetStockRows(nextSnap) },
+        ]);
+      }
+      appendActivity(
+        'Sale Voided',
+        `#${target.invoiceNo} (${target.customerName}, ${target.totalQty} prs) — ${reason || 'Cancelled'}`
+      );
+      const msg =
+        lang === 'en'
+          ? `Voucher #${target.invoiceNo} voided & stock restored`
+          : `ဘောက်ချာ #${target.invoiceNo} ပယ်ဖျက်ပြီး စတော့ပြန်ထည့်ပြီးပါပြီ`;
+      showToast(msg);
+      return { ok: true, message: msg };
+    },
+    [activeUser, lang, showToast, enqueueGoogleSheetOps, appendActivity]
   );
 
   // Helper to adjust stock balance cleanly (with same-warehouse fallback on deductions)
@@ -2061,7 +2304,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createStaffUser,
         resetStaffPassword,
         toggleStaffActive,
+        changeOwnPassword,
         createSale,
+        editSale,
+        voidSale,
         collectSalePayment,
         returnSaleItem,
         convertQuoteToSale,

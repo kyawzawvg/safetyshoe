@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   Boxes,
@@ -23,6 +23,7 @@ import {
 import { ScreenId } from '../types';
 import { useAppStore } from '../store/AppStore';
 import { TranslationKey } from '../i18n/translations';
+import { APK_DOWNLOAD_URL, APP_VERSION, checkForApkUpdate } from '../lib/appVersion';
 
 interface NavItem {
   id: ScreenId;
@@ -65,15 +66,30 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
     logout,
   } = useAppStore();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [apkUpdateVersion, setApkUpdateVersion] = useState<string | null>(null);
+
+  const isNativeApp = Boolean(
+    (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } })
+      .Capacitor?.isNativePlatform?.()
+  );
+
+  useEffect(() => {
+    if (!isNativeApp) return;
+    let cancelled = false;
+    void checkForApkUpdate().then((res) => {
+      if (!cancelled && res.hasUpdate && res.latestVersion) {
+        setApkUpdateVersion(res.latestVersion);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isNativeApp]);
 
   const visibleNav = NAV_ITEMS.filter((item) => !item.ownerOnly || canViewCostProfit);
   const mobilePrimaryIds: ScreenId[] = ['dashboard', 'stock', 'sales', 'batches'];
   const mobilePrimary = visibleNav.filter((n) => mobilePrimaryIds.includes(n.id));
   const mobileMore = visibleNav.filter((n) => !mobilePrimaryIds.includes(n.id));
-  const isNativeApp = Boolean(
-    (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } })
-      .Capacitor?.isNativePlatform?.()
-  );
 
   const toggleLanguage = () => {
     updateSettings({ language: lang === 'my' ? 'en' : 'my' });
@@ -280,6 +296,25 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
             </button>
           </div>
         </header>
+
+        {/* Android APK Update Banner */}
+        {apkUpdateVersion && (
+          <div className="bg-amber-500 text-slate-950 px-4 py-2 text-xs font-extrabold flex items-center justify-between gap-2 no-print">
+            <span>
+              {lang === 'en'
+                ? `New Safety.apk v${apkUpdateVersion} is available! (Current: v${APP_VERSION})`
+                : `Safety.apk Version အသစ် (v${apkUpdateVersion}) ရပါပြီ!`}
+            </span>
+            <a
+              href={APK_DOWNLOAD_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-1 rounded-lg bg-slate-900 text-amber-400 font-bold shrink-0"
+            >
+              {lang === 'en' ? 'Update' : 'ဒေါင်းလုဒ်'}
+            </a>
+          </div>
+        )}
 
         {/* Page Container */}
         <main className="flex-1 p-3.5 sm:p-5 lg:p-6 pb-safe lg:pb-8 max-w-7xl w-full mx-auto">

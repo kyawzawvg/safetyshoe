@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   FileSpreadsheet,
   TrendingUp,
   Award,
   BarChart3,
   Lock,
+  Calculator,
+  Calendar,
 } from 'lucide-react';
 import { useAppStore } from '../store/AppStore';
 import {
@@ -15,7 +17,8 @@ import {
 import { exportBusinessWorkbook } from '../lib/excelExport';
 
 export const ReportsScreen: React.FC = () => {
-  const { state, t, canViewCostProfit, showToast } = useAppStore();
+  const { state, lang, t, canViewCostProfit, showToast } = useAppStore();
+  const [reorderTarget, setReorderTarget] = useState<number>(1000);
 
   const sizeCounts: Record<string, number> = {};
   for (const s of state.sales) {
@@ -65,6 +68,78 @@ export const ReportsScreen: React.FC = () => {
     exportBusinessWorkbook(state, canViewCostProfit);
     showToast(t('toast_excel_exported'));
   };
+
+  // Monthly Sales, Gross Profit & Cashbook Operating Expense Summary
+  const monthMap = new Map<
+    string,
+    { month: string; orders: number; pairs: number; sales: number; grossProfit: number; cashOutOp: number }
+  >();
+  for (const s of state.sales) {
+    if (s.status === 'cancelled' || s.docType !== 'sale' || !s.saleDate) continue;
+    const m = s.saleDate.slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(m)) continue;
+    const row = monthMap.get(m) || { month: m, orders: 0, pairs: 0, sales: 0, grossProfit: 0, cashOutOp: 0 };
+    row.orders += 1;
+    row.pairs += s.totalQty;
+    row.sales += s.totalSaleMmk;
+    row.grossProfit += s.grossProfitMmk;
+    monthMap.set(m, row);
+  }
+  const opExpCats = new Set([
+    'cashback',
+    'car_gas_worker',
+    'marketing_fb',
+    'salary_rent',
+    'packaging_office',
+    'other',
+  ]);
+  for (const tx of state.cashTransactions) {
+    if (tx.direction !== 'out' || !tx.txDate || !opExpCats.has(tx.category)) continue;
+    const m = tx.txDate.slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(m)) continue;
+    const row = monthMap.get(m) || { month: m, orders: 0, pairs: 0, sales: 0, grossProfit: 0, cashOutOp: 0 };
+    row.cashOutOp += tx.amountMmk;
+    monthMap.set(m, row);
+  }
+  const monthlyRows = Array.from(monthMap.values())
+    .sort((a, b) => b.month.localeCompare(a.month))
+    .slice(0, 12);
+
+  // Smart Reorder Calculator (Sizes 36..45 based on historical sales share minus current stock)
+  const SIZES = ['36', '37', '38', '39', '40', '41', '42', '43', '44', '45'];
+  const totalSoldAllSizes = SIZES.reduce((sum, sz) => sum + (sizeCounts[sz] || 0), 0) || 1;
+  const stockBySize: Record<string, number> = {};
+  for (const sz of SIZES) {
+    stockBySize[sz] = state.stockBalances
+      .filter((sb) => {
+        const v = state.variants.find((x) => x.id === sb.variantId);
+        return v?.sizeLabel === sz || sb.variantId === `var_vgd_${sz}`;
+      })
+      .reduce((sum, sb) => sum + sb.qtyOnHand, 0);
+  }
+  const totalCurrentStock = Object.values(stockBySize).reduce((a, b) => a + b, 0);
+  const desiredPostStock = totalCurrentStock + Math.max(100, reorderTarget);
+  const rawNeeds = SIZES.map((sz) => {
+    const share = (sizeCounts[sz] || 0) / totalSoldAllSizes;
+    const targetForSize = share * desiredPostStock;
+    const deficit = Math.max(0, targetForSize - (stockBySize[sz] || 0));
+    return { sz, share, current: stockBySize[sz] || 0, sold: sizeCounts[sz] || 0, deficit };
+  });
+  const sumDeficit = rawNeeds.reduce((a, b) => a + b.deficit, 0) || 1;
+  const reorderPlan = rawNeeds.map((r) => ({
+    ...r,
+    recommended: Math.round(((r.deficit / sumDeficit) * reorderTarget) / 10) * 10,
+  }));
+  // Adjust largest demand size so total matches reorderTarget cleanly
+  const recSum = reorderPlan.reduce((a, b) => a + b.recommended, 0);
+  const recDiff = reorderTarget - recSum;
+  if (recDiff !== 0) {
+    const topIdx = reorderPlan.reduce(
+      (best, cur, idx) => (cur.sold > reorderPlan[best].sold ? idx : best),
+      0
+    );
+    reorderPlan[topIdx].recommended = Math.max(0, reorderPlan[topIdx].recommended + recDiff);
+  }
 
   return (
     <div className="space-y-5">
@@ -222,6 +297,125 @@ export const ReportsScreen: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Smart Reorder Calculator (Next China Batch Size Planner) */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-extrabold text-slate-900 flex items-center gap-2">
+              <Calculator className="w-5 h-5 text-amber-500" />
+              {lang === 'en'
+                ? 'Smart Reorder Calculator (Next Batch Size Split)'
+                : 'နောက်အသုတ် မှာယူမှု တွက်ချက်စက် (Smart Reorder Calculator)'}
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {lang === 'en'
+                ? 'Calculates recommended Size 36–45 quantities using your real sales demand minus current warehouse stock.'
+                : 'အရင်အရောင်းအချိုးအစားနှင့် လက်ရှိဂိုဒေါင်လက်ကျန်ပေါ်မူတည်ပြီး Size 36–45 ဘယ်နှစ်ရံစီ မှာသင့်လဲ Auto တွက်ပေးပါသည်'}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {[1000, 1500, 2000].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setReorderTarget(preset)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer mm-num ${
+                  reorderTarget === preset
+                    ? 'bg-slate-900 text-amber-400'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {formatNumber(preset)}
+              </button>
+            ))}
+            <input
+              type="number"
+              min={100}
+              step={50}
+              value={reorderTarget}
+              onChange={(e) => setReorderTarget(Math.max(100, Number(e.target.value) || 1000))}
+              className="w-20 h-8 px-2 rounded-lg border border-slate-300 text-xs font-bold text-center mm-num"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+          {reorderPlan.map((item) => (
+            <div
+              key={item.sz}
+              className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-center space-y-1"
+            >
+              <div className="text-xs font-extrabold text-slate-800">Size {item.sz}</div>
+              <div className="text-lg font-black text-amber-700 mm-num">
+                {formatNumber(item.recommended)}
+                <span className="text-[11px] font-semibold text-slate-500 ml-0.5">
+                  {t('pair_unit')}
+                </span>
+              </div>
+              <div className="text-[10px] text-slate-500 mm-num">
+                {lang === 'en' ? 'Stock' : 'လက်ကျန်'}: {formatNumber(item.current)} •{' '}
+                {(item.share * 100).toFixed(0)}%
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Monthly Sales, Profit & Operating Expense Summary (Owner/Manager Only) */}
+      {canViewCostProfit && monthlyRows.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between">
+            <h3 className="font-bold text-slate-900 flex items-center gap-2">
+              <Calendar className="w-5 h-5 text-emerald-600" />
+              {lang === 'en'
+                ? 'Monthly Sales, Profit & Expense Summary'
+                : 'လအလိုက် အရောင်း၊ အမြတ်နှင့် အသုံးစရိတ် ဇယား'}
+            </h3>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs sm:text-sm">
+              <thead className="bg-slate-50 text-slate-600 text-xs">
+                <tr>
+                  <th className="py-2.5 px-3 text-left">{lang === 'en' ? 'Month' : 'လ'}</th>
+                  <th className="py-2.5 px-3 text-right">{lang === 'en' ? 'Orders' : 'ဘောက်ချာ'}</th>
+                  <th className="py-2.5 px-3 text-right">{lang === 'en' ? 'Pairs' : 'အရေအတွက်'}</th>
+                  <th className="py-2.5 px-3 text-right">{lang === 'en' ? 'Sales' : 'အရောင်း'}</th>
+                  <th className="py-2.5 px-3 text-right">{lang === 'en' ? 'Gross Profit' : 'အကြမ်းအမြတ်'}</th>
+                  <th className="py-2.5 px-3 text-right">{lang === 'en' ? 'Op. Expense' : 'အသုံးစရိတ်'}</th>
+                  <th className="py-2.5 px-3 text-right">{lang === 'en' ? 'Est. Net' : 'ခန့်မှန်းအသားတင်'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 mm-num">
+                {monthlyRows.map((m) => {
+                  const estNet = m.grossProfit - m.cashOutOp;
+                  return (
+                    <tr key={m.month} className="hover:bg-slate-50">
+                      <td className="py-2.5 px-3 font-extrabold text-slate-900">{m.month}</td>
+                      <td className="py-2.5 px-3 text-right">{formatNumber(m.orders)}</td>
+                      <td className="py-2.5 px-3 text-right font-bold">{formatNumber(m.pairs)}</td>
+                      <td className="py-2.5 px-3 text-right font-bold">{formatNumber(m.sales)}</td>
+                      <td className="py-2.5 px-3 text-right text-emerald-700 font-bold">
+                        {formatNumber(m.grossProfit)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-rose-600">
+                        {formatNumber(m.cashOutOp)}
+                      </td>
+                      <td
+                        className={`py-2.5 px-3 text-right font-extrabold ${
+                          estNet >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                        }`}
+                      >
+                        {formatNumber(estNet)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -8,6 +8,8 @@ import {
   CheckCircle2,
   X,
   FileText,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 import { Sale, SaleDocType } from '../types';
 import { useAppStore } from '../store/AppStore';
@@ -17,6 +19,7 @@ import {
   formatNumber,
   todayIso,
 } from '../lib/calculations';
+import { openFormalA4Pdf } from '../lib/a4PdfPrint';
 
 interface Props {
   initialAction?: string;
@@ -25,12 +28,17 @@ interface Props {
 export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
   const {
     state,
+    lang,
     t,
+    isOwnerAdmin,
     canViewCostProfit,
     createSale,
+    editSale,
+    voidSale,
     collectSalePayment,
     returnSaleItem,
     convertQuoteToSale,
+    showToast,
   } = useAppStore();
 
   const [filterTab, setFilterTab] = useState<'all' | 'unpaid' | 'quotation' | 'sample'>('all');
@@ -40,6 +48,17 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
   const [voucherSale, setVoucherSale] = useState<Sale | null>(null);
   const [paySale, setPaySale] = useState<Sale | null>(null);
   const [payAmount, setPayAmount] = useState('');
+
+  // Michael-only Edit / Void Sale state
+  const [editingSale, setEditingSale] = useState<Sale | null>(null);
+  const [editCustomer, setEditCustomer] = useState('');
+  const [editDate, setEditDate] = useState('');
+  const [editPrice, setEditPrice] = useState('');
+  const [editCashback, setEditCashback] = useState('');
+  const [editDueDate, setEditDueDate] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [voidTarget, setVoidTarget] = useState<Sale | null>(null);
+  const [voidReason, setVoidReason] = useState('');
 
   const [returnTarget, setReturnTarget] = useState<{
     sale: Sale;
@@ -813,13 +832,49 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
               <h3 className="font-bold text-base text-slate-900">
                 {t('voucher_title')} #{activeVoucher.invoiceNo}
               </h3>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <button
-                  onClick={() => window.print()}
-                  className="px-3 py-1.5 bg-slate-900 text-white text-xs font-bold rounded-lg flex items-center gap-1 cursor-pointer"
+                  onClick={() => {
+                    const ok = openFormalA4Pdf(activeVoucher, state, lang);
+                    if (!ok) {
+                      showToast(
+                        lang === 'en'
+                          ? 'Popup blocked — please allow popups to open A4 PDF'
+                          : 'Popup ပိတ်ထားပါသည် — A4 PDF ဖွင့်ရန် Popup ခွင့်ပြုပေးပါ'
+                      );
+                    }
+                  }}
+                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg flex items-center gap-1 cursor-pointer"
                 >
-                  <Printer className="w-3.5 h-3.5" /> {t('print_pdf')}
+                  <Printer className="w-3.5 h-3.5" /> A4 PDF
                 </button>
+                {isOwnerAdmin && (
+                  <>
+                    <button
+                      onClick={() => {
+                        setEditingSale(activeVoucher);
+                        setEditCustomer(activeVoucher.customerName);
+                        setEditDate(activeVoucher.saleDate);
+                        setEditPrice(String(activeVoucher.unitSellPriceMmk));
+                        setEditCashback(String(activeVoucher.cashbackMmk || 0));
+                        setEditDueDate(activeVoucher.creditDueDate || '');
+                        setEditNotes(activeVoucher.notes || '');
+                      }}
+                      className="px-2.5 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold rounded-lg flex items-center gap-1 cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> {lang === 'en' ? 'Edit' : 'ပြင်မည်'}
+                    </button>
+                    <button
+                      onClick={() => {
+                        setVoidTarget(activeVoucher);
+                        setVoidReason('');
+                      }}
+                      className="px-2.5 py-1.5 bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs font-bold rounded-lg flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> {lang === 'en' ? 'Void' : 'ပယ်ဖျက်'}
+                    </button>
+                  </>
+                )}
                 <button
                   onClick={() => setVoucherSale(null)}
                   className="p-1.5 rounded-lg bg-slate-100 text-slate-600 cursor-pointer"
@@ -1019,6 +1074,163 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
                 className="flex-1 py-2.5 bg-rose-600 text-white font-bold rounded-xl cursor-pointer"
               >
                 {t('confirm_return_btn')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Michael-Only Edit Sale Modal */}
+      {editingSale && isOwnerAdmin && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              editSale(editingSale.id, {
+                customerName: editCustomer,
+                saleDate: editDate,
+                unitSellPriceMmk: Number(editPrice) || 0,
+                cashbackMmk: Number(editCashback) || 0,
+                creditDueDate: editDueDate || undefined,
+                notes: editNotes,
+              });
+              setEditingSale(null);
+            }}
+            className="bg-white w-full max-w-md rounded-2xl p-5 space-y-3.5 shadow-2xl"
+          >
+            <h3 className="font-bold text-base text-slate-900">
+              {lang === 'en' ? 'Edit Voucher' : 'ဘောက်ချာ ပြင်ဆင်မည်'} #{editingSale.invoiceNo}
+            </h3>
+            <div className="space-y-2.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">{t('customer_lbl')}</label>
+                <input
+                  type="text"
+                  required
+                  value={editCustomer}
+                  onChange={(e) => setEditCustomer(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm font-semibold"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('date')}</label>
+                  <input
+                    type="date"
+                    value={editDate}
+                    onChange={(e) => setEditDate(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('sell_price_lbl')}</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editPrice}
+                    onChange={(e) => setEditPrice(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm font-bold mm-num"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Cashback (Total MMK)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editCashback}
+                    onChange={(e) => setEditCashback(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm mm-num"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    {lang === 'en' ? 'Credit Due Date' : 'အကြွေးဆပ်ရက်'}
+                  </label>
+                  <input
+                    type="date"
+                    value={editDueDate}
+                    onChange={(e) => setEditDueDate(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">{t('notes')}</label>
+                <input
+                  type="text"
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm"
+                />
+              </div>
+            </div>
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingSale(null)}
+                className="flex-1 py-2.5 bg-slate-100 text-slate-700 font-bold rounded-xl cursor-pointer"
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="submit"
+                className="flex-1 py-2.5 bg-amber-500 text-slate-950 font-extrabold rounded-xl cursor-pointer"
+              >
+                {t('save')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Michael-Only Void Sale Modal */}
+      {voidTarget && isOwnerAdmin && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              voidSale(voidTarget.id, voidReason);
+              setVoidTarget(null);
+              setVoucherSale(null);
+            }}
+            className="bg-white w-full max-w-sm rounded-2xl p-5 space-y-4 shadow-2xl"
+          >
+            <h3 className="font-bold text-base text-rose-700">
+              {lang === 'en' ? 'Void / Cancel Voucher' : 'ဘောက်ချာ ပယ်ဖျက်မည်'} #{voidTarget.invoiceNo}
+            </h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {lang === 'en'
+                ? `This will cancel voucher #${voidTarget.invoiceNo} (${voidTarget.totalQty} pairs), restore stock to warehouse, and clear it from Google Sheet.`
+                : `ဘောက်ချာ #${voidTarget.invoiceNo} (${voidTarget.totalQty} ရံ) ကို ပယ်ဖျက်ပြီး စတော့ကို ဂိုဒေါင်ထဲပြန်ထည့်ကာ Google Sheet မှပါ ရှင်းပေးပါမည်။`}
+            </p>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                {t('reason_label')}
+              </label>
+              <input
+                type="text"
+                required
+                placeholder={lang === 'en' ? 'e.g. Wrong price / duplicate' : 'ဥပမာ - ဈေးမှားရိုက်မိ / ထပ်နေသည်'}
+                value={voidReason}
+                onChange={(e) => setVoidReason(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setVoidTarget(null)}
+                className="flex-1 py-2.5 bg-slate-100 text-slate-700 font-bold rounded-xl cursor-pointer"
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="submit"
+                className="flex-1 py-2.5 bg-rose-600 text-white font-bold rounded-xl cursor-pointer"
+              >
+                {lang === 'en' ? 'Confirm Void' : 'ပယ်ဖျက်မည်'}
               </button>
             </div>
           </form>

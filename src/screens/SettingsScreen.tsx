@@ -20,6 +20,9 @@ import {
   ChevronUp,
   KeyRound,
   UserPlus,
+  Building2,
+  History,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { AppLanguage, CostRoundingMode, StaffRole } from '../types';
 import { useAppStore } from '../store/AppStore';
@@ -42,6 +45,7 @@ export const SettingsScreen: React.FC = () => {
     createStaffUser,
     resetStaffPassword,
     toggleStaffActive,
+    changeOwnPassword,
     addWarehouse,
     addProduct,
     resetToExcelStaging,
@@ -80,6 +84,45 @@ export const SettingsScreen: React.FC = () => {
   const [userBusy, setUserBusy] = useState(false);
   const [resetTargetId, setResetTargetId] = useState<string | null>(null);
   const [resetPassVal, setResetPassVal] = useState('');
+
+  // Change My Own Password (available to all staff)
+  const [curPass, setCurPass] = useState('');
+  const [myNewPass, setMyNewPass] = useState('');
+  const [myPassMsg, setMyPassMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [myPassBusy, setMyPassBusy] = useState(false);
+
+  // Company Profile & Logo (Michael Only — for Formal A4 Invoice & Quotation PDF)
+  const [compName, setCompName] = useState(state.settings.companyName || 'Vanguard Safety Shoes');
+  const [compAddress, setCompAddress] = useState(state.settings.companyAddress || '');
+  const [compPhone, setCompPhone] = useState(state.settings.companyPhone || '');
+  const [compEmail, setCompEmail] = useState(state.settings.companyEmail || '');
+  const [compBank, setCompBank] = useState(state.settings.companyBankInfo || '');
+  const [invTerms, setInvTerms] = useState(state.settings.invoiceTerms || '');
+  const [quoTerms, setQuoTerms] = useState(state.settings.quotationTerms || '');
+
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new window.Image();
+      img.onload = () => {
+        const maxW = 360;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/png');
+          updateSettings({ companyLogoDataUrl: dataUrl });
+        }
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  };
 
   const [whName, setWhName] = useState('');
   const [whCode, setWhCode] = useState('');
@@ -227,6 +270,197 @@ export const SettingsScreen: React.FC = () => {
           })}
         </div>
       </div>
+
+      {/* 0B. CHANGE MY OWN PASSWORD (All Logged-In Users) */}
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setMyPassBusy(true);
+          const res = await changeOwnPassword(curPass, myNewPass);
+          setMyPassMsg({ ok: res.ok, text: res.message });
+          if (res.ok) {
+            setCurPass('');
+            setMyNewPass('');
+          }
+          setMyPassBusy(false);
+        }}
+        className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3"
+      >
+        <div>
+          <h2 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
+            <KeyRound className="w-5 h-5 text-slate-700" />
+            {lang === 'en' ? 'Change My Password' : 'မိမိ Password ပြောင်းလဲရန်'}
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {lang === 'en'
+              ? `Signed in as ${activeUser.name} (${activeUser.role.toUpperCase()})`
+              : `လက်ရှိဝင်ထားသောအကောင့်: ${activeUser.name} (${activeUser.role.toUpperCase()})`}
+          </p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <input
+            type="password"
+            required
+            placeholder={lang === 'en' ? 'Current Password' : 'လက်ရှိ Password'}
+            value={curPass}
+            onChange={(e) => setCurPass(e.target.value)}
+            className="h-10 px-3 rounded-xl border border-slate-300 text-sm"
+          />
+          <input
+            type="password"
+            required
+            minLength={4}
+            placeholder={lang === 'en' ? 'New Password (min 4 chars)' : 'Password အသစ် (အနည်းဆုံး ၄ လုံး)'}
+            value={myNewPass}
+            onChange={(e) => setMyNewPass(e.target.value)}
+            className="h-10 px-3 rounded-xl border border-slate-300 text-sm"
+          />
+        </div>
+        {myPassMsg && (
+          <div
+            className={`p-2.5 rounded-xl text-xs font-bold ${
+              myPassMsg.ok
+                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                : 'bg-rose-50 text-rose-800 border border-rose-200'
+            }`}
+          >
+            {myPassMsg.text}
+          </div>
+        )}
+        <button
+          type="submit"
+          disabled={myPassBusy}
+          className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl cursor-pointer disabled:opacity-50"
+        >
+          {lang === 'en' ? 'Update My Password' : 'Password ပြောင်းမည်'}
+        </button>
+      </form>
+
+      {!isOwnerAdmin && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs font-semibold text-amber-900">
+          {t('owner_only_user_notice')}
+        </div>
+      )}
+
+      {isOwnerAdmin && (
+        <>
+          {/* 0C. COMPANY PROFILE & LOGO (FOR FORMAL A4 INVOICE & QUOTATION PDF) */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateSettings({
+                companyName: compName.trim() || 'Vanguard Safety Shoes',
+                companyAddress: compAddress.trim(),
+                companyPhone: compPhone.trim(),
+                companyEmail: compEmail.trim(),
+                companyBankInfo: compBank.trim(),
+                invoiceTerms: invTerms.trim(),
+                quotationTerms: quoTerms.trim(),
+              });
+            }}
+            className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
+                  <Building2 className="w-5 h-5 text-amber-600" />
+                  {lang === 'en'
+                    ? 'Company Profile & Logo (A4 Invoice / Quotation PDF)'
+                    : 'ကုမ္ပဏီအချက်အလက်နှင့် Logo (A4 Invoice / Quotation PDF)'}
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  {lang === 'en'
+                    ? 'Upload your Vanguard logo and company details for Formal A4 Invoices & Quotations.'
+                    : 'A4 Invoice နှင့် Quotation PDF များတွင် ထည့်သွင်းဖော်ပြမည့် Logo၊ လိပ်စာ၊ ဖုန်းနှင့် ဘဏ်အကောင့်များ'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {state.settings.companyLogoDataUrl ? (
+                  <img
+                    src={state.settings.companyLogoDataUrl}
+                    alt="Company Logo"
+                    className="h-12 max-w-[140px] object-contain rounded-lg border border-slate-200 p-1 bg-white"
+                  />
+                ) : (
+                  <div className="h-12 w-12 rounded-lg bg-slate-900 text-amber-400 flex items-center justify-center font-black text-sm">
+                    VG
+                  </div>
+                )}
+                <label className="px-3 py-2 bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer">
+                  <ImageIcon className="w-4 h-4" />
+                  {lang === 'en' ? 'Upload Logo' : 'Logo တင်မည်'}
+                  <input type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
+                </label>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                placeholder={lang === 'en' ? 'Company Name' : 'ကုမ္ပဏီအမည်'}
+                value={compName}
+                onChange={(e) => setCompName(e.target.value)}
+                className="h-10 px-3 rounded-xl border border-slate-300 text-sm font-bold"
+              />
+              <input
+                type="text"
+                placeholder={lang === 'en' ? 'Phone Numbers (e.g. 09-...)' : 'ဖုန်းနံပါတ်များ'}
+                value={compPhone}
+                onChange={(e) => setCompPhone(e.target.value)}
+                className="h-10 px-3 rounded-xl border border-slate-300 text-sm"
+              />
+              <input
+                type="text"
+                placeholder={lang === 'en' ? 'Company Address' : 'ကုမ္ပဏီလိပ်စာ'}
+                value={compAddress}
+                onChange={(e) => setCompAddress(e.target.value)}
+                className="h-10 px-3 rounded-xl border border-slate-300 text-sm"
+              />
+              <input
+                type="email"
+                placeholder={lang === 'en' ? 'Email (Optional)' : 'အီးမေးလ် (ရှိလျှင်)'}
+                value={compEmail}
+                onChange={(e) => setCompEmail(e.target.value)}
+                className="h-10 px-3 rounded-xl border border-slate-300 text-sm"
+              />
+            </div>
+
+            <textarea
+              rows={2}
+              placeholder={
+                lang === 'en'
+                  ? 'Bank / KBZPay / Wave Account Details (shown on A4 Invoice)'
+                  : 'ဘဏ်အကောင့် / KBZPay / WavePay အချက်အလက် (A4 Invoice တွင် ဖော်ပြမည်)'
+              }
+              value={compBank}
+              onChange={(e) => setCompBank(e.target.value)}
+              className="w-full p-3 rounded-xl border border-slate-300 text-xs"
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <textarea
+                rows={2}
+                placeholder={lang === 'en' ? 'Invoice Terms & Conditions' : 'Invoice စည်းကမ်းချက်များ'}
+                value={invTerms}
+                onChange={(e) => setInvTerms(e.target.value)}
+                className="w-full p-3 rounded-xl border border-slate-300 text-xs"
+              />
+              <textarea
+                rows={2}
+                placeholder={lang === 'en' ? 'Quotation Terms & Validity' : 'Quotation စည်းကမ်းချက်များ'}
+                value={quoTerms}
+                onChange={(e) => setQuoTerms(e.target.value)}
+                className="w-full p-3 rounded-xl border border-slate-300 text-xs"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-xs rounded-xl cursor-pointer"
+            >
+              {lang === 'en' ? 'Save Company Profile' : 'ကုမ္ပဏီအချက်အလက် သိမ်းမည်'}
+            </button>
+          </form>
 
       {/* 1. UNIT LANDED COST ROUNDING RULE */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
@@ -909,6 +1143,42 @@ export const SettingsScreen: React.FC = () => {
           </label>
         </div>
       </div>
+
+          {/* 6. ACTIVITY LOG (MICHAEL / OWNER ONLY) */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
+            <h2 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
+              <History className="w-5 h-5 text-indigo-600" />
+              {lang === 'en'
+                ? `Activity Log (${state.activityLogs?.length || 0})`
+                : `လုပ်ဆောင်ချက် မှတ်တမ်း (${state.activityLogs?.length || 0})`}
+            </h2>
+            {!state.activityLogs || state.activityLogs.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                {lang === 'en'
+                  ? 'No activity recorded yet. Edits, voids, and password changes will appear here.'
+                  : 'မှတ်တမ်းမရှိသေးပါ — ဘောက်ချာပြင်/ဖျက်ခြင်းနှင့် Password ပြောင်းလဲမှုများ ဤနေရာတွင် ပေါ်ပါမည်။'}
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto text-xs">
+                {state.activityLogs.slice(0, 50).map((log) => (
+                  <div key={log.id} className="py-2 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-bold text-slate-900">{log.action}</span>{' '}
+                      <span className="text-slate-600">— {log.detail}</span>
+                      <div className="text-[11px] text-slate-400 mt-0.5">
+                        {log.actorName} ({log.actorRole})
+                      </div>
+                    </div>
+                    <span className="text-[11px] text-slate-400 shrink-0 mm-num">
+                      {new Date(log.timestamp).toLocaleString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 };

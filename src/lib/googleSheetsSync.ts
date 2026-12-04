@@ -74,6 +74,7 @@ export interface SheetSalePayload {
   grossProfit?: number;
   paid: number;
   unpaid?: number;
+  creditDueDate?: string;
   paymentStatus?: string;
   notes: string;
 }
@@ -118,6 +119,7 @@ export type GoogleSheetOp =
   | { action: 'update_stock'; data: SheetStockRow[] }
   | { action: 'upsert_batch'; data: SheetBatchPayload }
   | { action: 'upsert_sale'; data: SheetSalePayload }
+  | { action: 'void_sale'; data: { invoiceNo: string } }
   | { action: 'upsert_cash'; data: SheetCashPayload }
   | { action: 'upsert_customer'; data: SheetCustomerPayload };
 
@@ -401,6 +403,7 @@ export function buildSheetSalePayloads(
       sellRate: sale.unitSellPriceMmk || 0,
       cashback: Math.round((sale.cashbackMmk || 0) * ratio),
       paid: Math.round((sale.paidMmk || 0) * ratio),
+      creditDueDate: sale.creditDueDate || '',
       notes: idx === 0 ? baseNote : `Mixed voucher #${sale.invoiceNo}${baseNote ? ' | ' + baseNote : ''}`,
     });
     idx++;
@@ -614,6 +617,7 @@ export function applySheetSnapshotToState(
       grossProfitMmk,
       paidMmk,
       unpaidMmk,
+      creditDueDate: ss.creditDueDate || undefined,
       notes: ss.notes || '',
       createdBy: 'Google Sheet Sync',
       items,

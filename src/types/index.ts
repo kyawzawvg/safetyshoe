@@ -18,6 +18,23 @@ export interface AppSettings {
   googleSheetSyncKey: string;
   googleSheetAutoSync: boolean;
   googleSheetLastSyncAt?: string;
+  // Formal A4 Invoice & Quotation Company Profile
+  companyLogoDataUrl?: string;
+  companyAddress?: string;
+  companyPhone?: string;
+  companyEmail?: string;
+  companyBankInfo?: string;
+  invoiceTerms?: string;
+  quotationTerms?: string;
+}
+
+export interface ActivityLog {
+  id: string;
+  timestamp: string;
+  actorName: string;
+  actorRole: StaffRole;
+  action: string;
+  detail: string;
 }
 
 export interface StaffUser {
@@ -271,6 +288,7 @@ export interface AppStateData {
   sales: Sale[];
   rfqProjects: RfqProject[];
   cashTransactions: CashTransaction[];
+  activityLogs?: ActivityLog[];
 }
 
 export type ScreenId =
