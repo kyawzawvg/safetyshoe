@@ -27,11 +27,14 @@ import {
   DEFAULT_SUPABASE_KEY,
   DEFAULT_SUPABASE_URL,
   deleteRowFromSupabase,
+  fetchStaffUsersFromSupabase,
   getSupabaseClient,
   pullStateFromSupabase,
   pushStateToSupabase,
   testSupabaseConnection,
+  upsertStaffUsersToSupabase,
 } from '../lib/supabase';
+import { hashPassword, MICHAEL_DEFAULT_HASH, verifyPassword } from '../lib/auth';
 import {
   buildSheetBatchPayload,
   buildSheetCashPayload,
@@ -55,6 +58,7 @@ import { translate, TranslationKey } from '../i18n/translations';
 
 const STORAGE_KEY = 'vanguard_app_state_v2';
 const USER_KEY = 'vanguard_active_user_v2';
+const AUTH_SESSION_KEY = 'vanguard_auth_session_v1';
 
 export interface NewSalePayload {
   docType: SaleDocType;
@@ -105,6 +109,8 @@ export interface AppContextValue {
   lang: AppLanguage;
   t: (key: TranslationKey) => string;
   activeUser: StaffUser;
+  isAuthenticated: boolean;
+  isOwnerAdmin: boolean;
   canViewCostProfit: boolean;
   syncStatus: 'local' | 'connected' | 'syncing' | 'error';
   gsheetStatus: GSheetSyncStatus;
@@ -112,6 +118,23 @@ export interface AppContextValue {
   toastMessage: string | null;
   showToast: (msg: string) => void;
   setActiveUserById: (id: string) => void;
+  login: (identifier: string, password: string) => Promise<{ ok: boolean; message: string }>;
+  logout: () => void;
+  createStaffUser: (payload: {
+    name: string;
+    phone: string;
+    role: StaffUser['role'];
+    password: string;
+    canViewCostProfit: boolean;
+  }) => Promise<{ ok: boolean; message: string }>;
+  resetStaffPassword: (
+    userId: string,
+    newPassword: string
+  ) => Promise<{ ok: boolean; message: string }>;
+  toggleStaffActive: (
+    userId: string,
+    active: boolean
+  ) => Promise<{ ok: boolean; message: string }>;
 
   // Business Actions
   createSale: (payload: NewSalePayload) => Sale;
@@ -199,6 +222,24 @@ function loadInitialState(): AppStateData {
         if (parsed.settings.googleSheetAutoSync === undefined) {
           parsed.settings.googleSheetAutoSync = true;
         }
+        // Auto-migrate legacy owner name/default PIN -> Michael with hashed password
+        if (Array.isArray(parsed.staffUsers)) {
+          parsed.staffUsers = parsed.staffUsers.map((u) => {
+            if (u.id === 'usr_owner') {
+              const isLegacyName = /kyaw linn latt/i.test(u.name || '');
+              const isLegacyPin = u.pinCode === '1234' || !u.pinCode;
+              return {
+                ...u,
+                name: isLegacyName ? 'Michael' : u.name,
+                pinCode: isLegacyPin ? MICHAEL_DEFAULT_HASH : u.pinCode,
+                role: 'owner',
+                canViewCostProfit: true,
+                active: true,
+              };
+            }
+            return u;
+          });
+        }
         return parsed;
       }
     }
@@ -211,7 +252,10 @@ function loadInitialState(): AppStateData {
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<AppStateData>(loadInitialState);
   const [activeUserId, setActiveUserId] = useState<string>(() => {
-    return localStorage.getItem(USER_KEY) || 'usr_owner';
+    return localStorage.getItem(AUTH_SESSION_KEY) || localStorage.getItem(USER_KEY) || 'usr_owner';
+  });
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
+    return Boolean(localStorage.getItem(AUTH_SESSION_KEY));
   });
   const [syncStatus, setSyncStatus] = useState<'local' | 'connected' | 'syncing' | 'error'>('local');
   const [gsheetStatus, setGsheetStatus] = useState<GSheetSyncStatus>(() => {
@@ -498,12 +542,320 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const activeUser =
     state.staffUsers.find((u) => u.id === activeUserId) || state.staffUsers[0];
+  const isOwnerAdmin = activeUser?.role === 'owner';
   const canViewCostProfit = Boolean(activeUser?.canViewCostProfit);
+
+  // Sync staff_users with Supabase Database on startup (so users & passwords stay live across devices!)
+  useEffect(() => {
+    let cancelled = false;
+    const syncUsersFromDb = async () => {
+      const { supabaseUrl, supabaseAnonKey } = stateRef.current.settings;
+      if (!getSupabaseClient(supabaseUrl, supabaseAnonKey)) return;
+      const res = await fetchStaffUsersFromSupabase(supabaseUrl, supabaseAnonKey);
+      if (cancelled || !res.ok) return;
+
+      if (res.empty) {
+        // First time: seed Michael & default hashed users into Supabase staff_users
+        await upsertStaffUsersToSupabase(
+          stateRef.current.staffUsers,
+          supabaseUrl,
+          supabaseAnonKey
+        );
+      } else if (res.users && res.users.length > 0) {
+        // Auto-migrate legacy owner row in DB if still named Ko Kyaw Linn Latt / pin 1234
+        let migratedOwner: StaffUser | null = null;
+        const cleaned = res.users.map((u) => {
+          if (u.id === 'usr_owner' && (/kyaw linn latt/i.test(u.name) || u.pinCode === '1234')) {
+            migratedOwner = {
+              ...u,
+              name: /kyaw linn latt/i.test(u.name) ? 'Michael' : u.name,
+              pinCode: u.pinCode === '1234' ? MICHAEL_DEFAULT_HASH : u.pinCode,
+              role: 'owner',
+              canViewCostProfit: true,
+              active: true,
+            };
+            return migratedOwner;
+          }
+          return u;
+        });
+        if (migratedOwner) {
+          await upsertStaffUsersToSupabase([migratedOwner], supabaseUrl, supabaseAnonKey);
+        }
+        setState((prev) => ({ ...prev, staffUsers: cleaned }));
+      }
+    };
+    void syncUsersFromDb();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const setActiveUserById = useCallback((id: string) => {
     setActiveUserId(id);
     localStorage.setItem(USER_KEY, id);
   }, []);
+
+  const login = useCallback(
+    async (identifier: string, password: string): Promise<{ ok: boolean; message: string }> => {
+      const cleanId = identifier.trim().toLowerCase();
+      const cleanIdPhone = identifier.replace(/\s+/g, '');
+      if (!cleanId || !password) {
+        return {
+          ok: false,
+          message:
+            lang === 'en'
+              ? 'Please enter both username and password.'
+              : 'အသုံးပြုသူအမည်နှင့် Password နှစ်ခုလုံး ထည့်ပေးပါ။',
+        };
+      }
+
+      // Always pull latest staff_users from Supabase DB before verifying login
+      let userList = stateRef.current.staffUsers;
+      const { supabaseUrl, supabaseAnonKey } = stateRef.current.settings;
+      if (getSupabaseClient(supabaseUrl, supabaseAnonKey)) {
+        const dbRes = await fetchStaffUsersFromSupabase(supabaseUrl, supabaseAnonKey);
+        if (dbRes.ok && dbRes.users && dbRes.users.length > 0) {
+          let migratedOwner: StaffUser | null = null;
+          userList = dbRes.users.map((u) => {
+            if (u.id === 'usr_owner' && (/kyaw linn latt/i.test(u.name) || u.pinCode === '1234')) {
+              migratedOwner = {
+                ...u,
+                name: /kyaw linn latt/i.test(u.name) ? 'Michael' : u.name,
+                pinCode: u.pinCode === '1234' ? MICHAEL_DEFAULT_HASH : u.pinCode,
+                role: 'owner',
+                canViewCostProfit: true,
+                active: true,
+              };
+              return migratedOwner;
+            }
+            return u;
+          });
+          if (migratedOwner) {
+            await upsertStaffUsersToSupabase([migratedOwner], supabaseUrl, supabaseAnonKey);
+          }
+          setState((prev) => ({ ...prev, staffUsers: userList }));
+        } else if (dbRes.ok && dbRes.empty) {
+          await upsertStaffUsersToSupabase(userList, supabaseUrl, supabaseAnonKey);
+        }
+      }
+
+      const matched = userList.find((u) => {
+        const n = u.name.trim().toLowerCase();
+        const firstWord = n.split('(')[0].trim();
+        const ph = (u.phone || '').replace(/\s+/g, '');
+        return n === cleanId || firstWord === cleanId || (ph && ph === cleanIdPhone);
+      });
+
+      if (!matched) {
+        return {
+          ok: false,
+          message:
+            lang === 'en'
+              ? 'Account not found. Please check your username.'
+              : 'အကောင့်မတွေ့ပါ — အသုံးပြုသူအမည် (သို့) ဖုန်းနံပါတ် ပြန်စစ်ပါ။',
+        };
+      }
+      if (!matched.active) {
+        return {
+          ok: false,
+          message:
+            lang === 'en'
+              ? 'This account is disabled. Please contact Michael.'
+              : 'ဤအကောင့်ကို ပိတ်ထားပါသည်။ Michael ထံ ဆက်သွယ်ပါ။',
+        };
+      }
+
+      const valid = await verifyPassword(password, matched.pinCode);
+      if (!valid) {
+        return {
+          ok: false,
+          message:
+            lang === 'en'
+              ? 'Incorrect password. Please try again.'
+              : 'Password မှားနေပါသည်။ ပြန်လည်ရိုက်ထည့်ပါ။',
+        };
+      }
+
+      localStorage.setItem(AUTH_SESSION_KEY, matched.id);
+      localStorage.setItem(USER_KEY, matched.id);
+      setActiveUserId(matched.id);
+      setIsAuthenticated(true);
+      showToast(
+        lang === 'en'
+          ? `Welcome, ${matched.name}`
+          : `ကြိုဆိုပါတယ် ${matched.name}`
+      );
+      return { ok: true, message: 'OK' };
+    },
+    [lang, showToast]
+  );
+
+  const logout = useCallback(() => {
+    localStorage.removeItem(AUTH_SESSION_KEY);
+    setIsAuthenticated(false);
+    showToast(lang === 'en' ? 'Logged out' : 'အကောင့်မှ ထွက်ပြီးပါပြီ');
+  }, [lang, showToast]);
+
+  const createStaffUser = useCallback(
+    async (payload: {
+      name: string;
+      phone: string;
+      role: StaffUser['role'];
+      password: string;
+      canViewCostProfit: boolean;
+    }): Promise<{ ok: boolean; message: string }> => {
+      if (activeUser?.role !== 'owner') {
+        return {
+          ok: false,
+          message:
+            lang === 'en'
+              ? 'Only Michael (Owner) can create new users.'
+              : 'အသုံးပြုသူအသစ်ထည့်ခြင်းကို Michael (Owner) အကောင့်မှသာ ပြုလုပ်နိုင်ပါသည်။',
+        };
+      }
+      const cleanName = payload.name.trim();
+      if (!cleanName) {
+        return {
+          ok: false,
+          message: lang === 'en' ? 'Please enter a username.' : 'အသုံးပြုသူအမည် ထည့်ပေးပါ။',
+        };
+      }
+      if (!payload.password || payload.password.length < 4) {
+        return {
+          ok: false,
+          message:
+            lang === 'en'
+              ? 'Password must be at least 4 characters.'
+              : 'Password သည် အနည်းဆုံး ၄ လုံး ရှိရပါမည်။',
+        };
+      }
+      const exists = stateRef.current.staffUsers.some(
+        (u) => u.name.trim().toLowerCase() === cleanName.toLowerCase()
+      );
+      if (exists) {
+        return {
+          ok: false,
+          message:
+            lang === 'en'
+              ? 'A user with this name already exists.'
+              : 'ဤအမည်ဖြင့် အကောင့်ရှိပြီးသား ဖြစ်နေပါသည်။',
+        };
+      }
+
+      const hashed = await hashPassword(payload.password);
+      const created: StaffUser = {
+        id: generateId('usr'),
+        name: cleanName,
+        phone: payload.phone.trim(),
+        role: payload.role === 'owner' ? 'manager' : payload.role,
+        pinCode: hashed,
+        canViewCostProfit: payload.canViewCostProfit,
+        active: true,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        staffUsers: [...prev.staffUsers, created],
+      }));
+
+      const { supabaseUrl, supabaseAnonKey } = stateRef.current.settings;
+      const dbRes = await upsertStaffUsersToSupabase([created], supabaseUrl, supabaseAnonKey);
+      const msg = dbRes.ok
+        ? lang === 'en'
+          ? `User "${created.name}" created & saved to Database!`
+          : `"${created.name}" အကောင့်အသစ် ဖန်တီးပြီး Database ထဲ သိမ်းပြီးပါပြီ!`
+        : lang === 'en'
+        ? `User "${created.name}" created locally (DB offline: ${dbRes.error || ''})`
+        : `"${created.name}" အကောင့်အသစ် ဖန်တီးပြီးပါပြီ (Local)`;
+      showToast(msg);
+      return { ok: true, message: msg };
+    },
+    [activeUser, lang, showToast]
+  );
+
+  const resetStaffPassword = useCallback(
+    async (userId: string, newPassword: string): Promise<{ ok: boolean; message: string }> => {
+      if (activeUser?.role !== 'owner') {
+        return {
+          ok: false,
+          message:
+            lang === 'en'
+              ? 'Only Michael (Owner) can reset passwords.'
+              : 'Password ပြန်သတ်မှတ်ခြင်းကို Michael (Owner) အကောင့်မှသာ ပြုလုပ်နိုင်ပါသည်။',
+        };
+      }
+      if (!newPassword || newPassword.length < 4) {
+        return {
+          ok: false,
+          message:
+            lang === 'en'
+              ? 'New password must be at least 4 characters.'
+              : 'Password အသစ်သည် အနည်းဆုံး ၄ လုံး ရှိရပါမည်။',
+        };
+      }
+      const target = stateRef.current.staffUsers.find((u) => u.id === userId);
+      if (!target) {
+        return { ok: false, message: 'User not found' };
+      }
+
+      const hashed = await hashPassword(newPassword);
+      const updated: StaffUser = { ...target, pinCode: hashed };
+      setState((prev) => ({
+        ...prev,
+        staffUsers: prev.staffUsers.map((u) => (u.id === userId ? updated : u)),
+      }));
+
+      const { supabaseUrl, supabaseAnonKey } = stateRef.current.settings;
+      const dbRes = await upsertStaffUsersToSupabase([updated], supabaseUrl, supabaseAnonKey);
+      const msg = dbRes.ok
+        ? lang === 'en'
+          ? `Password reset for "${updated.name}" & saved to Database!`
+          : `"${updated.name}" ၏ Password ကို ပြောင်းလဲပြီး Database ထဲ သိမ်းပြီးပါပြီ!`
+        : lang === 'en'
+        ? `Password reset locally for "${updated.name}"`
+        : `"${updated.name}" ၏ Password ပြောင်းလဲပြီးပါပြီ`;
+      showToast(msg);
+      return { ok: true, message: msg };
+    },
+    [activeUser, lang, showToast]
+  );
+
+  const toggleStaffActive = useCallback(
+    async (userId: string, active: boolean): Promise<{ ok: boolean; message: string }> => {
+      if (activeUser?.role !== 'owner') {
+        return { ok: false, message: 'Owner only' };
+      }
+      if (userId === 'usr_owner') {
+        return {
+          ok: false,
+          message:
+            lang === 'en'
+              ? 'Cannot disable the Owner account.'
+              : 'Owner (Michael) အကောင့်ကို ပိတ်၍မရပါ။',
+        };
+      }
+      const target = stateRef.current.staffUsers.find((u) => u.id === userId);
+      if (!target) return { ok: false, message: 'User not found' };
+
+      const updated: StaffUser = { ...target, active };
+      setState((prev) => ({
+        ...prev,
+        staffUsers: prev.staffUsers.map((u) => (u.id === userId ? updated : u)),
+      }));
+      const { supabaseUrl, supabaseAnonKey } = stateRef.current.settings;
+      await upsertStaffUsersToSupabase([updated], supabaseUrl, supabaseAnonKey);
+      const msg = active
+        ? lang === 'en'
+          ? `Enabled "${updated.name}"`
+          : `"${updated.name}" အကောင့် ပြန်ဖွင့်ပြီးပါပြီ`
+        : lang === 'en'
+        ? `Disabled "${updated.name}"`
+        : `"${updated.name}" အကောင့် ပိတ်ပြီးပါပြီ`;
+      showToast(msg);
+      return { ok: true, message: msg };
+    },
+    [activeUser, lang, showToast]
+  );
 
   // Helper to adjust stock balance cleanly (with same-warehouse fallback on deductions)
   const adjustBalanceInArray = (
@@ -1507,15 +1859,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateStaffPermission = useCallback(
     (userId: string, canView: boolean) => {
+      if (activeUser?.role !== 'owner') return;
+      const target = stateRef.current.staffUsers.find((u) => u.id === userId);
+      if (!target) return;
+      const updated: StaffUser = { ...target, canViewCostProfit: canView };
       setState((prev) => ({
         ...prev,
-        staffUsers: prev.staffUsers.map((u) =>
-          u.id === userId ? { ...u, canViewCostProfit: canView } : u
-        ),
+        staffUsers: prev.staffUsers.map((u) => (u.id === userId ? updated : u)),
       }));
+      const { supabaseUrl, supabaseAnonKey } = stateRef.current.settings;
+      void upsertStaffUsersToSupabase([updated], supabaseUrl, supabaseAnonKey);
       showToast(t('toast_perm_updated'));
     },
-    [showToast, t]
+    [activeUser, showToast, t]
   );
 
   const updateSettings = useCallback(
@@ -1691,6 +2047,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         lang,
         t,
         activeUser,
+        isAuthenticated,
+        isOwnerAdmin,
         canViewCostProfit,
         syncStatus,
         gsheetStatus,
@@ -1698,6 +2056,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toastMessage,
         showToast,
         setActiveUserById,
+        login,
+        logout,
+        createStaffUser,
+        resetStaffPassword,
+        toggleStaffActive,
         createSale,
         collectSalePayment,
         returnSaleItem,

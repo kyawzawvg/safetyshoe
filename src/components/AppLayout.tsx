@@ -18,6 +18,7 @@ import {
   Globe,
   RefreshCw,
   FileSpreadsheet,
+  LogOut,
 } from 'lucide-react';
 import { ScreenId } from '../types';
 import { useAppStore } from '../store/AppStore';
@@ -61,6 +62,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
     toastMessage,
     updateSettings,
     syncNowGoogleSheet,
+    logout,
   } = useAppStore();
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -125,6 +127,13 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
                 {canViewCostProfit ? t('perm_can_view_cost') : t('perm_wh_sales_only')}
               </div>
             </div>
+            <button
+              onClick={logout}
+              className="p-1.5 rounded-lg bg-slate-700 hover:bg-rose-600 text-slate-200 hover:text-white transition cursor-pointer shrink-0"
+              title={t('logout_btn')}
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
           </div>
 
           <button
@@ -256,10 +265,18 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
             <button
               onClick={() => onNavigate('settings')}
               className="hidden md:inline-flex items-center gap-1.5 text-xs bg-slate-800 lg:bg-slate-100 text-slate-200 lg:text-slate-700 px-3 py-1.5 rounded-full font-medium hover:opacity-90 cursor-pointer"
-              title={t('switch_account_title')}
             >
               <UserCheck className="w-3.5 h-3.5 text-amber-500" />
               <span className="max-w-[130px] truncate">{activeUser.name}</span>
+            </button>
+
+            <button
+              onClick={logout}
+              className="inline-flex items-center gap-1 text-xs bg-rose-500/20 lg:bg-rose-50 text-rose-300 lg:text-rose-700 border border-rose-500/30 lg:border-rose-200 px-2.5 py-1.5 rounded-full font-bold hover:bg-rose-600 hover:text-white transition cursor-pointer"
+              title={t('logout_btn')}
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{t('logout_btn')}</span>
             </button>
           </div>
         </header>

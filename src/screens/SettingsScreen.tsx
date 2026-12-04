@@ -18,8 +18,10 @@ import {
   EyeOff,
   ChevronDown,
   ChevronUp,
+  KeyRound,
+  UserPlus,
 } from 'lucide-react';
-import { AppLanguage, CostRoundingMode } from '../types';
+import { AppLanguage, CostRoundingMode, StaffRole } from '../types';
 import { useAppStore } from '../store/AppStore';
 import { applyCostRounding, formatMmk } from '../lib/calculations';
 import { VANGUARD_MASTER_SHEET_URL } from '../lib/googleSheetsSync';
@@ -31,12 +33,15 @@ export const SettingsScreen: React.FC = () => {
     lang,
     t,
     activeUser,
+    isOwnerAdmin,
     syncStatus,
     gsheetStatus,
     gsheetPendingCount,
-    setActiveUserById,
     updateSettings,
     updateStaffPermission,
+    createStaffUser,
+    resetStaffPassword,
+    toggleStaffActive,
     addWarehouse,
     addProduct,
     resetToExcelStaging,
@@ -64,6 +69,17 @@ export const SettingsScreen: React.FC = () => {
   const [showGsGuide, setShowGsGuide] = useState(false);
   const [gsMsg, setGsMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [gsBusy, setGsBusy] = useState(false);
+
+  // Michael (Owner) User & Password Management state
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserPhone, setNewUserPhone] = useState('');
+  const [newUserRole, setNewUserRole] = useState<StaffRole>('sales');
+  const [newUserPass, setNewUserPass] = useState('');
+  const [newUserCanCost, setNewUserCanCost] = useState(false);
+  const [userMsg, setUserMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [userBusy, setUserBusy] = useState(false);
+  const [resetTargetId, setResetTargetId] = useState<string | null>(null);
+  const [resetPassVal, setResetPassVal] = useState('');
 
   const [whName, setWhName] = useState('');
   const [whCode, setWhCode] = useState('');
@@ -521,64 +537,247 @@ export const SettingsScreen: React.FC = () => {
         </div>
       </div>
 
-      {/* 3. STAFF ACCOUNTS & PERMISSIONS */}
+      {/* 3. USER ACCOUNTS & PASSWORD MANAGEMENT (MICHAEL / OWNER ONLY) */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
-        <div>
-          <h2 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-            <Users className="w-5 h-5 text-blue-600" />
-            {t('set_staff_title')}
-          </h2>
-          <p className="text-xs text-slate-500 mt-1">{t('set_staff_sub')}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
+              <Users className="w-5 h-5 text-blue-600" />
+              {t('set_staff_title')}
+            </h2>
+            <p className="text-xs text-slate-500 mt-1">{t('set_staff_sub')}</p>
+          </div>
+          {isOwnerAdmin && (
+            <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900">
+              Owner Admin: {activeUser.name}
+            </span>
+          )}
         </div>
 
-        <div className="space-y-2">
-          {state.staffUsers.map((u) => {
-            const isCurrent = u.id === activeUser.id;
-            return (
+        {!isOwnerAdmin ? (
+          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-600">
+            {t('owner_only_user_notice')}
+          </div>
+        ) : (
+          <>
+            {/* Create New User Form (Owner / Michael Only) */}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setUserBusy(true);
+                const res = await createStaffUser({
+                  name: newUserName,
+                  phone: newUserPhone,
+                  role: newUserRole,
+                  password: newUserPass,
+                  canViewCostProfit: newUserCanCost,
+                });
+                setUserMsg({ ok: res.ok, text: res.message });
+                if (res.ok) {
+                  setNewUserName('');
+                  setNewUserPhone('');
+                  setNewUserPass('');
+                  setNewUserCanCost(false);
+                }
+                setUserBusy(false);
+              }}
+              className="p-4 rounded-xl bg-blue-50/60 border border-blue-200 space-y-3"
+            >
+              <div className="text-xs font-extrabold text-blue-900 flex items-center gap-1.5">
+                <UserPlus className="w-4 h-4" /> {t('add_user_title')}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  required
+                  placeholder={t('user_name_ph')}
+                  value={newUserName}
+                  onChange={(e) => setNewUserName(e.target.value)}
+                  className="h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm"
+                />
+                <input
+                  type="text"
+                  placeholder={t('user_phone_ph')}
+                  value={newUserPhone}
+                  onChange={(e) => setNewUserPhone(e.target.value)}
+                  className="h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm"
+                />
+                <select
+                  value={newUserRole}
+                  onChange={(e) => {
+                    const r = e.target.value as StaffRole;
+                    setNewUserRole(r);
+                    if (r === 'manager') setNewUserCanCost(true);
+                    else setNewUserCanCost(false);
+                  }}
+                  className="h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold"
+                >
+                  <option value="manager">Manager</option>
+                  <option value="sales">Sales</option>
+                  <option value="warehouse">Warehouse</option>
+                </select>
+                <input
+                  type="password"
+                  required
+                  minLength={4}
+                  placeholder={t('user_pass_ph')}
+                  value={newUserPass}
+                  onChange={(e) => setNewUserPass(e.target.value)}
+                  className="h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm"
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newUserCanCost}
+                    onChange={(e) => setNewUserCanCost(e.target.checked)}
+                    className="w-4 h-4 accent-amber-500"
+                  />
+                  <span>{t('perm_cost_chk')}</span>
+                </label>
+                <button
+                  type="submit"
+                  disabled={userBusy}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl cursor-pointer disabled:opacity-50"
+                >
+                  {t('btn_create_user')}
+                </button>
+              </div>
+            </form>
+
+            {userMsg && (
               <div
-                key={u.id}
-                className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                  isCurrent ? 'bg-amber-50 border-amber-400' : 'bg-slate-50 border-slate-200'
+                className={`p-3 rounded-xl text-xs font-bold ${
+                  userMsg.ok
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                    : 'bg-rose-50 text-rose-800 border border-rose-200'
                 }`}
               >
-                <div>
-                  <div className="font-bold text-sm text-slate-900 flex items-center gap-2 flex-wrap">
-                    {u.name}
-                    {isCurrent && (
-                      <span className="text-[11px] bg-slate-900 text-amber-400 px-2 py-0.5 rounded-full">
-                        {t('current_user_badge')}
-                      </span>
+                {userMsg.text}
+              </div>
+            )}
+
+            {/* Existing Users List with Reset Password & Enable/Disable */}
+            <div className="space-y-2">
+              {state.staffUsers.map((u) => {
+                const isCurrent = u.id === activeUser.id;
+                const isResetting = resetTargetId === u.id;
+                return (
+                  <div
+                    key={u.id}
+                    className={`p-3.5 rounded-xl border space-y-2.5 ${
+                      !u.active
+                        ? 'bg-slate-100/70 border-slate-200 opacity-75'
+                        : isCurrent
+                        ? 'bg-amber-50 border-amber-400'
+                        : 'bg-slate-50 border-slate-200'
+                    }`}
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <div className="font-bold text-sm text-slate-900 flex items-center gap-2 flex-wrap">
+                          {u.name}
+                          {isCurrent && (
+                            <span className="text-[11px] bg-slate-900 text-amber-400 px-2 py-0.5 rounded-full">
+                              {t('current_user_badge')}
+                            </span>
+                          )}
+                          {!u.active && (
+                            <span className="text-[11px] bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full">
+                              {t('user_disabled_badge')}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-500 mt-0.5">
+                          Role: {u.role.toUpperCase()} {u.phone ? `• ${u.phone}` : ''}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={u.canViewCostProfit}
+                            disabled={u.role === 'owner'}
+                            onChange={(e) => updateStaffPermission(u.id, e.target.checked)}
+                            className="accent-amber-500"
+                          />
+                          <Shield className="w-3.5 h-3.5 text-amber-600" /> {t('perm_cost_chk')}
+                        </label>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetTargetId(isResetting ? null : u.id);
+                            setResetPassVal('');
+                          }}
+                          className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" /> {t('btn_reset_pass')}
+                        </button>
+
+                        {u.role !== 'owner' && (
+                          <button
+                            type="button"
+                            onClick={() => void toggleStaffActive(u.id, !u.active)}
+                            className={`px-3 py-1.5 text-xs font-bold rounded-lg cursor-pointer ${
+                              u.active
+                                ? 'bg-rose-100 hover:bg-rose-200 text-rose-800'
+                                : 'bg-emerald-100 hover:bg-emerald-200 text-emerald-800'
+                            }`}
+                          >
+                            {u.active ? t('btn_disable_user') : t('btn_enable_user')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {isResetting && (
+                      <div className="flex items-center gap-2 pt-2 border-t border-slate-200">
+                        <input
+                          type="password"
+                          minLength={4}
+                          placeholder={t('reset_pass_ph')}
+                          value={resetPassVal}
+                          onChange={(e) => setResetPassVal(e.target.value)}
+                          className="flex-1 h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
+                        />
+                        <button
+                          type="button"
+                          disabled={userBusy || resetPassVal.length < 4}
+                          onClick={async () => {
+                            setUserBusy(true);
+                            const res = await resetStaffPassword(u.id, resetPassVal);
+                            setUserMsg({ ok: res.ok, text: res.message });
+                            if (res.ok) {
+                              setResetTargetId(null);
+                              setResetPassVal('');
+                            }
+                            setUserBusy(false);
+                          }}
+                          className="px-3.5 h-9 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg cursor-pointer disabled:opacity-50"
+                        >
+                          {t('btn_save_pass')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetTargetId(null);
+                            setResetPassVal('');
+                          }}
+                          className="px-3 h-9 bg-slate-200 text-slate-700 text-xs font-bold rounded-lg cursor-pointer"
+                        >
+                          {t('cancel')}
+                        </button>
+                      </div>
                     )}
                   </div>
-                  <div className="text-xs text-slate-500 mt-0.5">
-                    Role: {u.role.toUpperCase()} • {u.phone}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 flex-wrap">
-                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={u.canViewCostProfit}
-                      disabled={u.role === 'owner'}
-                      onChange={(e) => updateStaffPermission(u.id, e.target.checked)}
-                      className="accent-amber-500"
-                    />
-                    <Shield className="w-3.5 h-3.5 text-amber-600" /> {t('perm_cost_chk')}
-                  </label>
-                  {!isCurrent && (
-                    <button
-                      onClick={() => setActiveUserById(u.id)}
-                      className="px-3 py-1.5 bg-slate-900 text-white text-xs font-bold rounded-lg cursor-pointer"
-                    >
-                      {t('btn_switch_user')}
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+                );
+              })}
+            </div>
+          </>
+        )}
       </div>
 
       {/* 4. QUICK MASTER DATA */}

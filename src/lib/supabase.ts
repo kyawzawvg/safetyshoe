@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { AppLanguage, AppStateData } from '../types';
+import { AppLanguage, AppStateData, StaffUser } from '../types';
 
 export const DEFAULT_SUPABASE_URL =
   (import.meta.env.VITE_SUPABASE_URL as string | undefined) || '';
@@ -116,6 +116,67 @@ export async function deleteRowFromSupabase(
     await client.from(table).delete().eq('id', id);
   } catch {
     // Silent fallback when offline
+  }
+}
+
+/**
+ * Fetch all staff_users directly from Supabase Database (for Login & User Management)
+ */
+export async function fetchStaffUsersFromSupabase(
+  url?: string,
+  key?: string
+): Promise<{ ok: boolean; users?: StaffUser[]; empty?: boolean; error?: string }> {
+  const client = getSupabaseClient(url, key);
+  if (!client) return { ok: false, error: 'Supabase not configured' };
+  try {
+    const { data, error } = await client
+      .from('staff_users')
+      .select('*')
+      .order('created_at', { ascending: true });
+    if (error) return { ok: false, error: error.message };
+    if (!data || data.length === 0) return { ok: true, empty: true, users: [] };
+    const users: StaffUser[] = data.map((u) => ({
+      id: u.id,
+      name: u.name,
+      phone: u.phone || '',
+      role: u.role,
+      pinCode: u.pin_code || '',
+      canViewCostProfit: Boolean(u.can_view_cost_profit),
+      active: u.active !== false,
+    }));
+    return { ok: true, users };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * Upsert one or more staff_users directly to Supabase Database
+ */
+export async function upsertStaffUsersToSupabase(
+  users: StaffUser[],
+  url?: string,
+  key?: string
+): Promise<{ ok: boolean; error?: string }> {
+  const client = getSupabaseClient(url, key);
+  if (!client) return { ok: false, error: 'Supabase not configured' };
+  if (users.length === 0) return { ok: true };
+  try {
+    const { error } = await client.from('staff_users').upsert(
+      users.map((u) => ({
+        id: u.id,
+        name: u.name,
+        phone: u.phone || '',
+        role: u.role,
+        pin_code: u.pinCode,
+        can_view_cost_profit: u.canViewCostProfit,
+        active: u.active,
+      }))
+    );
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
 

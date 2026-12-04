@@ -1,5 +1,6 @@
 import { DEFAULT_SUPABASE_KEY, DEFAULT_SUPABASE_URL } from '../lib/supabase';
 import { DEFAULT_GSHEET_SYNC_KEY, DEFAULT_GSHEET_SYNC_URL } from '../lib/googleSheetsSync';
+import { MICHAEL_DEFAULT_HASH } from '../lib/auth';
 import {
   AppStateData,
   Batch,
@@ -22,10 +23,10 @@ const VANGUARD_SIZES = ['36', '37', '38', '39', '40', '41', '42', '43', '44', '4
 const staffUsers: StaffUser[] = [
   {
     id: 'usr_owner',
-    name: 'Ko Kyaw Linn Latt (Owner)',
+    name: 'Michael',
     phone: '095000001',
     role: 'owner',
-    pinCode: '1234',
+    pinCode: MICHAEL_DEFAULT_HASH,
     canViewCostProfit: true,
     active: true,
   },
@@ -34,7 +35,7 @@ const staffUsers: StaffUser[] = [
     name: 'Ko Phone Thiha (Manager)',
     phone: '095000002',
     role: 'manager',
-    pinCode: '2222',
+    pinCode: 'sha256:ffb8f028fe59e08502b8cf592ec8e1d02c0909cd457497e27bc3d083f000f810',
     canViewCostProfit: true,
     active: true,
   },
@@ -43,7 +44,7 @@ const staffUsers: StaffUser[] = [
     name: 'Ma Su (Sales Staff)',
     phone: '095000003',
     role: 'sales',
-    pinCode: '3333',
+    pinCode: 'sha256:3ba3fae6a9155a9a900c0805abee9b72bec1787399b62ad83e5647ed8ed2d397',
     canViewCostProfit: false,
     active: true,
   },
@@ -52,7 +53,7 @@ const staffUsers: StaffUser[] = [
     name: 'Ko Kyaw Ko (Warehouse)',
     phone: '095000004',
     role: 'warehouse',
-    pinCode: '4444',
+    pinCode: 'sha256:2f455c0125d0837ea68c8919cd4b76e8d39e6f0fedfcb3f26e5e7325aa36b23e',
     canViewCostProfit: false,
     active: true,
   },

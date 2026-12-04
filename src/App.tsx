@@ -11,6 +11,7 @@ import { ContactsScreen } from './screens/ContactsScreen';
 import { ReportsScreen } from './screens/ReportsScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { DownloadScreen } from './screens/DownloadScreen';
+import { LoginScreen } from './screens/LoginScreen';
 
 function isDownloadPath(): boolean {
   const clean = window.location.pathname.replace(/\/+$/, '').toLowerCase();
@@ -18,7 +19,7 @@ function isDownloadPath(): boolean {
 }
 
 function AppShell() {
-  const { canViewCostProfit } = useAppStore();
+  const { isAuthenticated, canViewCostProfit } = useAppStore();
   const [showDownloadPage, setShowDownloadPage] = useState<boolean>(isDownloadPath);
   const [activeScreen, setActiveScreen] = useState<ScreenId>('dashboard');
   const [pendingAction, setPendingAction] = useState<string | undefined>(undefined);
@@ -44,6 +45,10 @@ function AppShell() {
         }}
       />
     );
+  }
+
+  if (!isAuthenticated) {
+    return <LoginScreen />;
   }
 
   const handleNavigate = (screen: ScreenId, action?: string) => {
