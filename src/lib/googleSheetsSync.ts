@@ -21,7 +21,7 @@ export const DEFAULT_GSHEET_SYNC_KEY =
   (import.meta.env.VITE_GSHEET_SYNC_KEY || '').trim();
 
 export const VANGUARD_MASTER_SHEET_URL =
-  'https://docs.google.com/spreadsheets/d/1HDB72wH52DQIMyWOxiJ5zkt3HKOVpQgYrRAVM4QsAyA/edit';
+  'https://docs.google.com/spreadsheets/d/1crrb-AwMtzUwQFIs1htBuNilbKNrRMO13HDSPX_RBEs/edit';
 
 const QUEUE_STORAGE_KEY = 'vanguard_gsheet_queue_v1';
 const SIZES = ['36', '37', '38', '39', '40', '41', '42', '43', '44', '45'];
