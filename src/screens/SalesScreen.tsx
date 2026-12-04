@@ -34,6 +34,7 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
   } = useAppStore();
 
   const [filterTab, setFilterTab] = useState<'all' | 'unpaid' | 'quotation' | 'sample'>('all');
+  const [batchFilter, setBatchFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [newSaleOpen, setNewSaleOpen] = useState(initialAction === 'new-sale');
   const [voucherSale, setVoucherSale] = useState<Sale | null>(null);
@@ -146,6 +147,7 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
     if (filterTab === 'quotation' && s.docType !== 'quotation') return false;
     if (filterTab === 'sample' && s.docType !== 'sample' && s.docType !== 'gift')
       return false;
+    if (batchFilter !== 'all' && s.batchId !== batchFilter) return false;
     if (search.trim()) {
       const q = search.toLowerCase();
       return (
@@ -159,6 +161,12 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
 
   const activeVoucher = voucherSale
     ? state.sales.find((s) => s.id === voucherSale.id) || voucherSale
+    : null;
+  const activeVoucherBatch = activeVoucher
+    ? state.batches.find((b) => b.id === activeVoucher.batchId)
+    : null;
+  const activeVoucherWh = activeVoucher
+    ? state.warehouses.find((w) => w.id === activeVoucher.warehouseId)
     : null;
 
   return (
@@ -194,16 +202,30 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
         </button>
       </div>
 
-      {/* Search */}
-      <div className="relative">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-        <input
-          type="text"
-          placeholder={t('search_sales_ph')}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="w-full h-11 pl-10 pr-4 bg-white rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-amber-500"
-        />
+      {/* Search & Batch Filter */}
+      <div className="flex flex-col sm:flex-row gap-2.5">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            placeholder={t('search_sales_ph')}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full h-11 pl-10 pr-4 bg-white rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-amber-500"
+          />
+        </div>
+        <select
+          value={batchFilter}
+          onChange={(e) => setBatchFilter(e.target.value)}
+          className="h-11 px-3.5 bg-white rounded-xl border border-slate-200 text-sm font-bold text-slate-800 focus:outline-none focus:border-amber-500 sm:w-56 cursor-pointer"
+        >
+          <option value="all">{t('all_batches_filter')}</option>
+          {state.batches.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.roundLabel} ({b.batchCode})
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* Sales Cards List */}
@@ -714,6 +736,20 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
                   <span className="text-slate-500">{t('status')}:</span>{' '}
                   <span className="font-bold">
                     {activeVoucher.unpaidMmk > 0 ? t('tab_unpaid') : t('paid_cleared')}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500">{t('voucher_batch_lbl')}:</span>{' '}
+                  <span className="font-bold text-slate-900">
+                    {activeVoucherBatch
+                      ? `${activeVoucherBatch.roundLabel} (${activeVoucherBatch.batchCode})`
+                      : activeVoucher.batchId || '-'}
+                  </span>
+                </div>
+                <div className="text-right">
+                  <span className="text-slate-500">{t('voucher_wh_lbl')}:</span>{' '}
+                  <span className="font-bold text-slate-900">
+                    {activeVoucherWh?.name || 'Dagon Sait Kan'}
                   </span>
                 </div>
               </div>
