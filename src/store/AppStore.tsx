@@ -32,6 +32,25 @@ import {
   pushStateToSupabase,
   testSupabaseConnection,
 } from '../lib/supabase';
+import {
+  buildSheetBatchPayload,
+  buildSheetCashPayload,
+  buildSheetCustomerPayload,
+  buildSheetSalePayload,
+  buildSheetSettingsOp,
+  buildSheetStockRows,
+  DEFAULT_GSHEET_SYNC_KEY,
+  DEFAULT_GSHEET_SYNC_URL,
+  GoogleSheetOp,
+  GSheetSyncStatus,
+  isGoogleSheetConfigured,
+  loadQueuedOps,
+  pullFromGoogleSheet,
+  pushFullStateToGoogleSheet,
+  pushOpsToGoogleSheet,
+  saveQueuedOps,
+  testGoogleSheetConnection,
+} from '../lib/googleSheetsSync';
 import { translate, TranslationKey } from '../i18n/translations';
 
 const STORAGE_KEY = 'vanguard_app_state_v2';
@@ -84,6 +103,8 @@ export interface AppContextValue {
   activeUser: StaffUser;
   canViewCostProfit: boolean;
   syncStatus: 'local' | 'connected' | 'syncing' | 'error';
+  gsheetStatus: GSheetSyncStatus;
+  gsheetPendingCount: number;
   toastMessage: string | null;
   showToast: (msg: string) => void;
   setActiveUserById: (id: string) => void;
@@ -128,11 +149,15 @@ export interface AppContextValue {
   updateStaffPermission: (userId: string, canViewCostProfit: boolean) => void;
   updateSettings: (patch: Partial<AppSettings>) => void;
 
-  // Staging & Supabase Actions
+  // Staging, Supabase & Google Sheets 2-Way Sync Actions
   resetToExcelStaging: () => void;
   testCloudConnection: (url: string, anonKey: string) => Promise<{ ok: boolean; message: string }>;
   syncPushToSupabase: () => Promise<{ ok: boolean; message: string }>;
   syncPullFromSupabase: () => Promise<{ ok: boolean; message: string }>;
+  testGoogleSheet: (url: string, key: string) => Promise<{ ok: boolean; message: string }>;
+  syncPullFromGoogleSheet: (silent?: boolean) => Promise<{ ok: boolean; message: string }>;
+  syncPushToGoogleSheet: () => Promise<{ ok: boolean; message: string }>;
+  syncNowGoogleSheet: () => Promise<{ ok: boolean; message: string }>;
   exportJsonBackup: () => void;
   importJsonBackup: (jsonText: string) => { ok: boolean; message: string };
 }
@@ -155,6 +180,21 @@ function loadInitialState(): AppStateData {
         if (!parsed.settings.language) {
           parsed.settings.language = 'my';
         }
+        if (!parsed.settings.googleSheetSyncUrl && DEFAULT_GSHEET_SYNC_URL) {
+          parsed.settings.googleSheetSyncUrl = DEFAULT_GSHEET_SYNC_URL;
+        }
+        if (!parsed.settings.googleSheetSyncKey && DEFAULT_GSHEET_SYNC_KEY) {
+          parsed.settings.googleSheetSyncKey = DEFAULT_GSHEET_SYNC_KEY;
+        }
+        if (parsed.settings.googleSheetSyncUrl === undefined) {
+          parsed.settings.googleSheetSyncUrl = '';
+        }
+        if (parsed.settings.googleSheetSyncKey === undefined) {
+          parsed.settings.googleSheetSyncKey = '';
+        }
+        if (parsed.settings.googleSheetAutoSync === undefined) {
+          parsed.settings.googleSheetAutoSync = true;
+        }
         return parsed;
       }
     }
@@ -170,15 +210,140 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return localStorage.getItem(USER_KEY) || 'usr_owner';
   });
   const [syncStatus, setSyncStatus] = useState<'local' | 'connected' | 'syncing' | 'error'>('local');
+  const [gsheetStatus, setGsheetStatus] = useState<GSheetSyncStatus>(() => {
+    const init = loadInitialState();
+    if (!isGoogleSheetConfigured(init.settings.googleSheetSyncUrl, init.settings.googleSheetSyncKey)) {
+      return 'unconfigured';
+    }
+    return loadQueuedOps().length > 0 ? 'pending' : 'connected';
+  });
+  const [gsheetPendingCount, setGsheetPendingCount] = useState<number>(() => loadQueuedOps().length);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const cloudReadyRef = useRef(false);
   const skipNextAutoPushRef = useRef(true);
+  const gsheetBusyRef = useRef(false);
+  const gsheetQueueRef = useRef<GoogleSheetOp[]>(loadQueuedOps());
   const stateRef = useRef(state);
   stateRef.current = state;
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
   }, []);
+
+  // Flush queued App -> Google Sheet operations safely
+  const flushGoogleSheetQueue = useCallback(async (): Promise<boolean> => {
+    const { googleSheetSyncUrl, googleSheetSyncKey } = stateRef.current.settings;
+    if (!isGoogleSheetConfigured(googleSheetSyncUrl, googleSheetSyncKey)) {
+      setGsheetStatus('unconfigured');
+      return false;
+    }
+    if (gsheetQueueRef.current.length === 0) {
+      return true;
+    }
+    if (gsheetBusyRef.current) return false;
+
+    gsheetBusyRef.current = true;
+    setGsheetStatus('syncing');
+    const batchToSend = [...gsheetQueueRef.current];
+    try {
+      const res = await pushOpsToGoogleSheet(googleSheetSyncUrl, googleSheetSyncKey, batchToSend);
+      if (res.ok) {
+        gsheetQueueRef.current = gsheetQueueRef.current.slice(batchToSend.length);
+        saveQueuedOps(gsheetQueueRef.current);
+        setGsheetPendingCount(gsheetQueueRef.current.length);
+        setGsheetStatus(gsheetQueueRef.current.length > 0 ? 'pending' : 'connected');
+        if (res.updatedAt) {
+          setState((prev) => ({
+            ...prev,
+            settings: { ...prev.settings, isStaging: false, googleSheetLastSyncAt: res.updatedAt },
+          }));
+        }
+        return true;
+      } else {
+        setGsheetStatus('pending');
+        return false;
+      }
+    } finally {
+      gsheetBusyRef.current = false;
+    }
+  }, []);
+
+  // Enqueue one or more ops and push immediately when configured
+  const enqueueGoogleSheetOps = useCallback(
+    (ops: GoogleSheetOp[]) => {
+      if (ops.length === 0) return;
+      const { googleSheetSyncUrl, googleSheetSyncKey } = stateRef.current.settings;
+      if (!isGoogleSheetConfigured(googleSheetSyncUrl, googleSheetSyncKey)) return;
+
+      gsheetQueueRef.current = [...gsheetQueueRef.current, ...ops];
+      saveQueuedOps(gsheetQueueRef.current);
+      setGsheetPendingCount(gsheetQueueRef.current.length);
+      setGsheetStatus('pending');
+
+      // Fire and flush immediately in background
+      void flushGoogleSheetQueue();
+    },
+    [flushGoogleSheetQueue]
+  );
+
+  // Pull latest data from Google Sheet -> App (always flushes local queue first!)
+  const pullGoogleSheetSilent = useCallback(
+    async (showMessage: boolean): Promise<{ ok: boolean; message: string }> => {
+      const currentSettings = stateRef.current.settings;
+      const currentLang: AppLanguage = currentSettings.language || 'my';
+      if (!isGoogleSheetConfigured(currentSettings.googleSheetSyncUrl, currentSettings.googleSheetSyncKey)) {
+        setGsheetStatus('unconfigured');
+        return {
+          ok: false,
+          message:
+            currentLang === 'en'
+              ? 'Google Sheet Sync is not configured yet.'
+              : 'Google Sheet Sync မချိတ်ဆက်ရသေးပါ။',
+        };
+      }
+      if (gsheetBusyRef.current) {
+        return { ok: true, message: currentLang === 'en' ? 'Sync already running...' : 'Sync လုပ်နေဆဲပါ...' };
+      }
+
+      // 1. Flush any pending local edits FIRST so Sheet never overwrites unsent edits
+      if (gsheetQueueRef.current.length > 0) {
+        const flushed = await flushGoogleSheetQueue();
+        if (!flushed) {
+          const msg =
+            currentLang === 'en'
+              ? 'Offline: local changes queued for Google Sheet.'
+              : 'အင်တာနက်မမိသေးပါ — ပြင်ထားတာတွေကို စောင့်ပြီးပို့ပေးပါမယ်။';
+          if (showMessage) showToast(msg);
+          return { ok: false, message: msg };
+        }
+      }
+
+      gsheetBusyRef.current = true;
+      setGsheetStatus('syncing');
+      try {
+        const res = await pullFromGoogleSheet(
+          currentSettings.googleSheetSyncUrl,
+          currentSettings.googleSheetSyncKey,
+          stateRef.current,
+          currentLang
+        );
+        if (res.ok && res.data) {
+          skipNextAutoPushRef.current = true;
+          setState(res.data);
+          setGsheetStatus('connected');
+          if (showMessage) showToast(res.message);
+          return { ok: true, message: res.message };
+        } else {
+          setGsheetStatus('error');
+          if (showMessage) showToast(res.message);
+          return { ok: false, message: res.message };
+        }
+      } finally {
+        gsheetBusyRef.current = false;
+      }
+    },
+    [flushGoogleSheetQueue, showToast]
+  );
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -272,6 +437,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return () => clearTimeout(timer);
   }, [state]);
+
+  // 2-Way Google Sheets Auto-Sync (Startup + Focus/Visibility + Reconnect + 30s Polling)
+  useEffect(() => {
+    const syncUrl = state.settings.googleSheetSyncUrl;
+    const syncKey = state.settings.googleSheetSyncKey;
+    const autoSync = state.settings.googleSheetAutoSync !== false;
+
+    if (!isGoogleSheetConfigured(syncUrl, syncKey)) {
+      setGsheetStatus('unconfigured');
+      return;
+    }
+
+    // Immediate startup sync (flush any offline edits first, then pull latest from Sheet)
+    void pullGoogleSheetSilent(false);
+
+    const handleVisibilityOrOnline = () => {
+      if (document.visibilityState === 'visible') {
+        void pullGoogleSheetSilent(false);
+      }
+    };
+    window.addEventListener('online', handleVisibilityOrOnline);
+    document.addEventListener('visibilitychange', handleVisibilityOrOnline);
+
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+    if (autoSync) {
+      intervalId = setInterval(() => {
+        if (document.visibilityState === 'visible') {
+          void pullGoogleSheetSilent(false);
+        }
+      }, 30000);
+    }
+
+    return () => {
+      window.removeEventListener('online', handleVisibilityOrOnline);
+      document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
+      if (intervalId) clearInterval(intervalId);
+    };
+  }, [
+    state.settings.googleSheetSyncUrl,
+    state.settings.googleSheetSyncKey,
+    state.settings.googleSheetAutoSync,
+    pullGoogleSheetSilent,
+  ]);
 
   const lang: AppLanguage = state.settings.language || 'my';
   const t = useCallback((key: TranslationKey) => translate(lang, key), [lang]);
@@ -410,71 +618,92 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         items,
       };
 
-      setState((prev) => {
-        let nextBalances = prev.stockBalances;
-        const newMoves: StockMovement[] = [];
-
-        // Deduct stock immediately for real sales / samples / gifts (NOT draft quotations)
-        if (payload.docType !== 'quotation') {
-          for (const item of items) {
-            nextBalances = adjustBalanceInArray(
-              nextBalances,
-              item.variantId,
-              payload.batchId,
-              payload.warehouseId,
-              -item.qty
-            );
-            newMoves.push({
-              id: generateId('mv'),
-              moveDate: newSale.saleDate,
-              moveType: 'sale_out',
-              variantId: item.variantId,
-              batchId: payload.batchId,
-              fromWarehouseId: payload.warehouseId,
-              qty: item.qty,
-              refNo: invoiceNo,
-              note: `${payload.customerName} (${payload.docType})`,
+      const cashInEntry: CashTransaction | null =
+        payload.docType === 'sale' && payload.recordCashIn && paidMmk > 0
+          ? {
+              id: generateId('tx'),
+              txDate: newSale.saleDate,
+              direction: 'in',
+              category: 'sale_payment',
+              amountMmk: paidMmk,
+              linkedSaleId: saleId,
+              linkedBatchId: payload.batchId,
+              note: `${payload.customerName} (${totalQty} Pcs) — Inv #${invoiceNo}`,
+              extraRef: invoiceNo,
               createdBy: activeUser.name,
-            });
-          }
-        }
+            }
+          : null;
 
+      const cashbackEntry: CashTransaction | null =
+        payload.docType === 'sale' && cashbackMmk > 0
+          ? {
+              id: generateId('tx'),
+              txDate: newSale.saleDate,
+              direction: 'out',
+              category: 'cashback',
+              amountMmk: cashbackMmk,
+              linkedSaleId: saleId,
+              linkedBatchId: payload.batchId,
+              note: `Cashback — ${payload.customerName} (#${invoiceNo})`,
+              extraRef: invoiceNo,
+              createdBy: activeUser.name,
+            }
+          : null;
+
+      let computedBalances = stateRef.current.stockBalances;
+      const newMoves: StockMovement[] = [];
+      if (payload.docType !== 'quotation') {
+        for (const item of items) {
+          computedBalances = adjustBalanceInArray(
+            computedBalances,
+            item.variantId,
+            payload.batchId,
+            payload.warehouseId,
+            -item.qty
+          );
+          newMoves.push({
+            id: generateId('mv'),
+            moveDate: newSale.saleDate,
+            moveType: 'sale_out',
+            variantId: item.variantId,
+            batchId: payload.batchId,
+            fromWarehouseId: payload.warehouseId,
+            qty: item.qty,
+            refNo: invoiceNo,
+            note: `${payload.customerName} (${payload.docType})`,
+            createdBy: activeUser.name,
+          });
+        }
+      }
+
+      setState((prev) => {
         const nextCash = [...prev.cashTransactions];
-        if (payload.docType === 'sale' && payload.recordCashIn && paidMmk > 0) {
-          nextCash.unshift({
-            id: generateId('tx'),
-            txDate: newSale.saleDate,
-            direction: 'in',
-            category: 'sale_payment',
-            amountMmk: paidMmk,
-            linkedSaleId: saleId,
-            linkedBatchId: payload.batchId,
-            note: `${payload.customerName} (${totalQty} Pcs) — Inv #${invoiceNo}`,
-            createdBy: activeUser.name,
-          });
-        }
-        if (payload.docType === 'sale' && cashbackMmk > 0) {
-          nextCash.unshift({
-            id: generateId('tx'),
-            txDate: newSale.saleDate,
-            direction: 'out',
-            category: 'cashback',
-            amountMmk: cashbackMmk,
-            linkedSaleId: saleId,
-            linkedBatchId: payload.batchId,
-            note: `Cashback — ${payload.customerName} (#${invoiceNo})`,
-            createdBy: activeUser.name,
-          });
-        }
+        if (cashInEntry) nextCash.unshift(cashInEntry);
+        if (cashbackEntry) nextCash.unshift(cashbackEntry);
 
         return {
           ...prev,
           sales: [newSale, ...prev.sales],
-          stockBalances: nextBalances,
+          stockBalances: computedBalances,
           stockMovements: [...newMoves, ...prev.stockMovements],
           cashTransactions: nextCash,
         };
       });
+
+      // Push real sales / samples / gifts immediately to Google Sheet
+      if (payload.docType !== 'quotation') {
+        const nextStateSnap: AppStateData = {
+          ...stateRef.current,
+          stockBalances: computedBalances,
+        };
+        const ops: GoogleSheetOp[] = [
+          { action: 'upsert_sale', data: buildSheetSalePayload(newSale, nextStateSnap) },
+          { action: 'update_stock', data: buildSheetStockRows(nextStateSnap) },
+        ];
+        if (cashInEntry) ops.push({ action: 'upsert_cash', data: buildSheetCashPayload(cashInEntry) });
+        if (cashbackEntry) ops.push({ action: 'upsert_cash', data: buildSheetCashPayload(cashbackEntry) });
+        enqueueGoogleSheetOps(ops);
+      }
 
       showToast(
         payload.docType === 'quotation'
@@ -487,189 +716,190 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       return newSale;
     },
-    [state, activeUser, showToast, lang]
+    [state, activeUser, showToast, lang, enqueueGoogleSheetOps]
   );
 
   const collectSalePayment = useCallback(
     (saleId: string, amountMmk: number, note?: string) => {
       if (amountMmk <= 0) return;
-      setState((prev) => {
-        const target = prev.sales.find((s) => s.id === saleId);
-        if (!target) return prev;
-        const applied = Math.min(target.unpaidMmk, amountMmk);
-        if (applied <= 0) return prev;
+      const target = stateRef.current.sales.find((s) => s.id === saleId);
+      if (!target) return;
+      const applied = Math.min(target.unpaidMmk, amountMmk);
+      if (applied <= 0) return;
 
-        const nextSales = prev.sales.map((s) =>
-          s.id === saleId
-            ? {
-                ...s,
-                paidMmk: s.paidMmk + applied,
-                unpaidMmk: Math.max(0, s.unpaidMmk - applied),
-              }
-            : s
-        );
+      const updatedSale: Sale = {
+        ...target,
+        paidMmk: target.paidMmk + applied,
+        unpaidMmk: Math.max(0, target.unpaidMmk - applied),
+      };
+      const cashEntry: CashTransaction = {
+        id: generateId('tx'),
+        txDate: todayIso(),
+        direction: 'in',
+        category: 'sale_payment',
+        amountMmk: applied,
+        linkedSaleId: saleId,
+        linkedBatchId: target.batchId,
+        note: note || `အကြွေးဆပ်ငွေ — ${target.customerName} (#${target.invoiceNo})`,
+        extraRef: target.invoiceNo,
+        createdBy: activeUser.name,
+      };
 
-        const cashEntry: CashTransaction = {
-          id: generateId('tx'),
-          txDate: todayIso(),
-          direction: 'in',
-          category: 'sale_payment',
-          amountMmk: applied,
-          linkedSaleId: saleId,
-          linkedBatchId: target.batchId,
-          note: note || `အကြွေးဆပ်ငွေ — ${target.customerName} (#${target.invoiceNo})`,
-          createdBy: activeUser.name,
-        };
+      setState((prev) => ({
+        ...prev,
+        sales: prev.sales.map((s) => (s.id === saleId ? updatedSale : s)),
+        cashTransactions: [cashEntry, ...prev.cashTransactions],
+      }));
 
-        return {
-          ...prev,
-          sales: nextSales,
-          cashTransactions: [cashEntry, ...prev.cashTransactions],
-        };
-      });
+      enqueueGoogleSheetOps([
+        { action: 'upsert_sale', data: buildSheetSalePayload(updatedSale, stateRef.current) },
+        { action: 'upsert_cash', data: buildSheetCashPayload(cashEntry) },
+      ]);
       showToast(t('toast_pay_recorded'));
     },
-    [activeUser, showToast, t]
+    [activeUser, showToast, t, enqueueGoogleSheetOps]
   );
 
   const returnSaleItem = useCallback(
     (saleId: string, saleItemId: string, returnQty: number, note: string) => {
       if (returnQty <= 0) return;
-      setState((prev) => {
-        const sale = prev.sales.find((s) => s.id === saleId);
-        if (!sale) return prev;
-        const item = sale.items.find((i) => i.id === saleItemId);
-        if (!item) return prev;
-        const maxReturnable = item.qty - item.returnedQty;
-        const actualRet = Math.min(maxReturnable, returnQty);
-        if (actualRet <= 0) return prev;
+      const prev = stateRef.current;
+      const sale = prev.sales.find((s) => s.id === saleId);
+      if (!sale) return;
+      const item = sale.items.find((i) => i.id === saleItemId);
+      if (!item) return;
+      const maxReturnable = item.qty - item.returnedQty;
+      const actualRet = Math.min(maxReturnable, returnQty);
+      if (actualRet <= 0) return;
 
-        const nextItems = sale.items.map((i) => {
-          if (i.id !== saleItemId) return i;
-          const netQty = i.qty - (i.returnedQty + actualRet);
-          const lineTotal = netQty * i.sellPriceMmk;
-          const lineProfit = lineTotal - netQty * i.unitCostMmk;
-          return {
-            ...i,
-            returnedQty: i.returnedQty + actualRet,
-            lineTotalMmk: lineTotal,
-            lineProfitMmk: lineProfit,
-          };
-        });
-
-        const totalQty = nextItems.reduce((s, i) => s + (i.qty - i.returnedQty), 0);
-        const totalSaleMmk = nextItems.reduce((s, i) => s + i.lineTotalMmk, 0);
-        const totalCostMmk = nextItems.reduce(
-          (s, i) => s + (i.qty - i.returnedQty) * i.unitCostMmk,
-          0
-        );
-        const grossProfitMmk = totalSaleMmk - totalCostMmk - sale.cashbackMmk;
-        const unpaidMmk = Math.max(0, totalSaleMmk - sale.paidMmk);
-
-        const nextSales = prev.sales.map((s) =>
-          s.id === saleId
-            ? {
-                ...s,
-                items: nextItems,
-                totalQty,
-                totalSaleMmk,
-                totalCostMmk,
-                grossProfitMmk,
-                unpaidMmk,
-              }
-            : s
-        );
-
-        const whId = sale.warehouseId || prev.warehouses[0]?.id || 'wh_dsk';
-        const bId = item.batchId || sale.batchId || 'bat_8';
-        const nextBalances = adjustBalanceInArray(
-          prev.stockBalances,
-          item.variantId,
-          bId,
-          whId,
-          actualRet
-        );
-
-        const retMove: StockMovement = {
-          id: generateId('mv'),
-          moveDate: todayIso(),
-          moveType: 'return_in',
-          variantId: item.variantId,
-          batchId: bId,
-          toWarehouseId: whId,
-          qty: actualRet,
-          refNo: sale.invoiceNo,
-          note: note || `ဖောက်သည်ပြန်အပ် — ${sale.customerName}`,
-          createdBy: activeUser.name,
-        };
-
+      const nextItems = sale.items.map((i) => {
+        if (i.id !== saleItemId) return i;
+        const netQty = i.qty - (i.returnedQty + actualRet);
+        const lineTotal = netQty * i.sellPriceMmk;
+        const lineProfit = lineTotal - netQty * i.unitCostMmk;
         return {
-          ...prev,
-          sales: nextSales,
-          stockBalances: nextBalances,
-          stockMovements: [retMove, ...prev.stockMovements],
+          ...i,
+          returnedQty: i.returnedQty + actualRet,
+          lineTotalMmk: lineTotal,
+          lineProfitMmk: lineProfit,
         };
       });
+
+      const totalQty = nextItems.reduce((s, i) => s + (i.qty - i.returnedQty), 0);
+      const totalSaleMmk = nextItems.reduce((s, i) => s + i.lineTotalMmk, 0);
+      const totalCostMmk = nextItems.reduce(
+        (s, i) => s + (i.qty - i.returnedQty) * i.unitCostMmk,
+        0
+      );
+      const grossProfitMmk = totalSaleMmk - totalCostMmk - sale.cashbackMmk;
+      const unpaidMmk = Math.max(0, totalSaleMmk - sale.paidMmk);
+
+      const updatedSale: Sale = {
+        ...sale,
+        items: nextItems,
+        totalQty,
+        totalSaleMmk,
+        totalCostMmk,
+        grossProfitMmk,
+        unpaidMmk,
+      };
+
+      const whId = sale.warehouseId || prev.warehouses[0]?.id || 'wh_dsk';
+      const bId = item.batchId || sale.batchId || 'bat_8';
+      const nextBalances = adjustBalanceInArray(
+        prev.stockBalances,
+        item.variantId,
+        bId,
+        whId,
+        actualRet
+      );
+
+      const retMove: StockMovement = {
+        id: generateId('mv'),
+        moveDate: todayIso(),
+        moveType: 'return_in',
+        variantId: item.variantId,
+        batchId: bId,
+        toWarehouseId: whId,
+        qty: actualRet,
+        refNo: sale.invoiceNo,
+        note: note || `ဖောက်သည်ပြန်အပ် — ${sale.customerName}`,
+        createdBy: activeUser.name,
+      };
+
+      setState((curr) => ({
+        ...curr,
+        sales: curr.sales.map((s) => (s.id === saleId ? updatedSale : s)),
+        stockBalances: nextBalances,
+        stockMovements: [retMove, ...curr.stockMovements],
+      }));
+
+      const nextSnap: AppStateData = { ...prev, stockBalances: nextBalances };
+      enqueueGoogleSheetOps([
+        { action: 'upsert_sale', data: buildSheetSalePayload(updatedSale, nextSnap) },
+        { action: 'update_stock', data: buildSheetStockRows(nextSnap) },
+      ]);
       showToast(t('toast_return_done'));
     },
-    [activeUser, showToast, t]
+    [activeUser, showToast, t, enqueueGoogleSheetOps]
   );
 
   const convertQuoteToSale = useCallback(
     (saleId: string) => {
-      setState((prev) => {
-        const quote = prev.sales.find((s) => s.id === saleId);
-        if (!quote || quote.docType !== 'quotation') return prev;
+      const prev = stateRef.current;
+      const quote = prev.sales.find((s) => s.id === saleId);
+      if (!quote || quote.docType !== 'quotation') return;
 
-        let nextBalances = prev.stockBalances;
-        const newMoves: StockMovement[] = [];
-        const whId = quote.warehouseId || prev.warehouses[0]?.id || 'wh_dsk';
+      let nextBalances = prev.stockBalances;
+      const newMoves: StockMovement[] = [];
+      const whId = quote.warehouseId || prev.warehouses[0]?.id || 'wh_dsk';
 
-        for (const item of quote.items) {
-          const bId = item.batchId || quote.batchId || 'bat_8';
-          nextBalances = adjustBalanceInArray(
-            nextBalances,
-            item.variantId,
-            bId,
-            whId,
-            -item.qty
-          );
-          newMoves.push({
-            id: generateId('mv'),
-            moveDate: todayIso(),
-            moveType: 'sale_out',
-            variantId: item.variantId,
-            batchId: bId,
-            fromWarehouseId: whId,
-            qty: item.qty,
-            refNo: quote.invoiceNo,
-            note: `Quotation မှ အရောင်းအတည်ပြု — ${quote.customerName}`,
-            createdBy: activeUser.name,
-          });
-        }
-
-        const nextSales = prev.sales.map((s) =>
-          s.id === saleId
-            ? {
-                ...s,
-                docType: 'sale' as const,
-                status: 'completed' as const,
-                saleDate: todayIso(),
-                unpaidMmk: Math.max(0, s.totalSaleMmk - s.paidMmk),
-              }
-            : s
+      for (const item of quote.items) {
+        const bId = item.batchId || quote.batchId || 'bat_8';
+        nextBalances = adjustBalanceInArray(
+          nextBalances,
+          item.variantId,
+          bId,
+          whId,
+          -item.qty
         );
+        newMoves.push({
+          id: generateId('mv'),
+          moveDate: todayIso(),
+          moveType: 'sale_out',
+          variantId: item.variantId,
+          batchId: bId,
+          fromWarehouseId: whId,
+          qty: item.qty,
+          refNo: quote.invoiceNo,
+          note: `Quotation မှ အရောင်းအတည်ပြု — ${quote.customerName}`,
+          createdBy: activeUser.name,
+        });
+      }
 
-        return {
-          ...prev,
-          sales: nextSales,
-          stockBalances: nextBalances,
-          stockMovements: [...newMoves, ...prev.stockMovements],
-        };
-      });
+      const convertedSale: Sale = {
+        ...quote,
+        docType: 'sale',
+        status: 'completed',
+        saleDate: todayIso(),
+        unpaidMmk: Math.max(0, quote.totalSaleMmk - quote.paidMmk),
+      };
+
+      setState((curr) => ({
+        ...curr,
+        sales: curr.sales.map((s) => (s.id === saleId ? convertedSale : s)),
+        stockBalances: nextBalances,
+        stockMovements: [...newMoves, ...curr.stockMovements],
+      }));
+
+      const nextSnap: AppStateData = { ...prev, stockBalances: nextBalances };
+      enqueueGoogleSheetOps([
+        { action: 'upsert_sale', data: buildSheetSalePayload(convertedSale, nextSnap) },
+        { action: 'update_stock', data: buildSheetStockRows(nextSnap) },
+      ]);
       showToast(t('toast_quote_confirmed'));
     },
-    [activeUser, showToast, t]
+    [activeUser, showToast, t, enqueueGoogleSheetOps]
   );
 
   const createBatch = useCallback(
@@ -720,41 +950,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           note: c.note || '',
         }));
 
-      setState((prev) => {
-        let nextBalances = prev.stockBalances;
-        const newMoves: StockMovement[] = [];
-        if (payload.status === 'arrived') {
-          for (const item of items) {
-            nextBalances = adjustBalanceInArray(
-              nextBalances,
-              item.variantId,
-              batchId,
-              payload.warehouseId,
-              item.receivedQty
-            );
-            newMoves.push({
-              id: generateId('mv'),
-              moveDate: newBatch.arrivalDate || todayIso(),
-              moveType: 'in',
-              variantId: item.variantId,
-              batchId,
-              toWarehouseId: payload.warehouseId,
-              qty: item.receivedQty,
-              refNo: newBatch.batchCode,
-              note: `ပစ္စည်းအဝင် — ${newBatch.roundLabel}`,
-              createdBy: activeUser.name,
-            });
-          }
+      let computedBalances = stateRef.current.stockBalances;
+      const newMoves: StockMovement[] = [];
+      if (payload.status === 'arrived') {
+        for (const item of items) {
+          computedBalances = adjustBalanceInArray(
+            computedBalances,
+            item.variantId,
+            batchId,
+            payload.warehouseId,
+            item.receivedQty
+          );
+          newMoves.push({
+            id: generateId('mv'),
+            moveDate: newBatch.arrivalDate || todayIso(),
+            moveType: 'in',
+            variantId: item.variantId,
+            batchId,
+            toWarehouseId: payload.warehouseId,
+            qty: item.receivedQty,
+            refNo: newBatch.batchCode,
+            note: `ပစ္စည်းအဝင် — ${newBatch.roundLabel}`,
+            createdBy: activeUser.name,
+          });
         }
-        return {
-          ...prev,
-          batches: [newBatch, ...prev.batches],
-          batchItems: [...items, ...prev.batchItems],
-          batchCosts: [...costs, ...prev.batchCosts],
-          stockBalances: nextBalances,
-          stockMovements: [...newMoves, ...prev.stockMovements],
-        };
-      });
+      }
+
+      setState((prev) => ({
+        ...prev,
+        batches: [newBatch, ...prev.batches],
+        batchItems: [...items, ...prev.batchItems],
+        batchCosts: [...costs, ...prev.batchCosts],
+        stockBalances: computedBalances,
+        stockMovements: [...newMoves, ...prev.stockMovements],
+      }));
+
+      const ops: GoogleSheetOp[] = [
+        { action: 'upsert_batch', data: buildSheetBatchPayload(newBatch, items, costs) },
+      ];
+      if (payload.status === 'arrived') {
+        ops.push({
+          action: 'update_stock',
+          data: buildSheetStockRows({ ...stateRef.current, stockBalances: computedBalances }),
+        });
+      }
+      enqueueGoogleSheetOps(ops);
 
       showToast(
         lang === 'en'
@@ -763,111 +1003,133 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       return newBatch;
     },
-    [activeUser, showToast, lang]
+    [activeUser, showToast, lang, enqueueGoogleSheetOps]
   );
 
   const receiveBatchStock = useCallback(
     (batchId: string, warehouseId: string, arrivalDate: string) => {
-      setState((prev) => {
-        const batch = prev.batches.find((b) => b.id === batchId);
-        if (!batch || batch.status === 'arrived') return prev;
-        const items = prev.batchItems.filter((i) => i.batchId === batchId);
+      const prev = stateRef.current;
+      const batch = prev.batches.find((b) => b.id === batchId);
+      if (!batch || batch.status === 'arrived') return;
+      const items = prev.batchItems.filter((i) => i.batchId === batchId);
 
-        let nextBalances = prev.stockBalances;
-        const newMoves: StockMovement[] = [];
-        let receivedSum = 0;
+      let nextBalances = prev.stockBalances;
+      const newMoves: StockMovement[] = [];
 
-        const nextBatchItems = prev.batchItems.map((i) => {
-          if (i.batchId !== batchId) return i;
-          const qtyToAdd = i.orderedQty - i.receivedQty;
-          if (qtyToAdd > 0) {
-            receivedSum += qtyToAdd;
-            nextBalances = adjustBalanceInArray(
-              nextBalances,
-              i.variantId,
-              batchId,
-              warehouseId,
-              qtyToAdd
-            );
-            newMoves.push({
-              id: generateId('mv'),
-              moveDate: arrivalDate || todayIso(),
-              moveType: 'in',
-              variantId: i.variantId,
-              batchId,
-              toWarehouseId: warehouseId,
-              qty: qtyToAdd,
-              refNo: batch.batchCode,
-              note: `ဂိုဒေါင်လက်ခံပြီး — ${batch.roundLabel}`,
-              createdBy: activeUser.name,
-            });
-          }
-          return { ...i, warehouseId, receivedQty: i.orderedQty };
-        });
-
-        const nextBatches = prev.batches.map((b) =>
-          b.id === batchId
-            ? {
-                ...b,
-                status: 'arrived' as const,
-                arrivalDate: arrivalDate || todayIso(),
-                totalReceivedQty:
-                  items.reduce((s, x) => s + x.orderedQty, 0) || b.totalOrderedQty,
-              }
-            : b
-        );
-
-        return {
-          ...prev,
-          batches: nextBatches,
-          batchItems: nextBatchItems,
-          stockBalances: nextBalances,
-          stockMovements: [...newMoves, ...prev.stockMovements],
-        };
+      const nextBatchItems = prev.batchItems.map((i) => {
+        if (i.batchId !== batchId) return i;
+        const qtyToAdd = i.orderedQty - i.receivedQty;
+        if (qtyToAdd > 0) {
+          nextBalances = adjustBalanceInArray(
+            nextBalances,
+            i.variantId,
+            batchId,
+            warehouseId,
+            qtyToAdd
+          );
+          newMoves.push({
+            id: generateId('mv'),
+            moveDate: arrivalDate || todayIso(),
+            moveType: 'in',
+            variantId: i.variantId,
+            batchId,
+            toWarehouseId: warehouseId,
+            qty: qtyToAdd,
+            refNo: batch.batchCode,
+            note: `ဂိုဒေါင်လက်ခံပြီး — ${batch.roundLabel}`,
+            createdBy: activeUser.name,
+          });
+        }
+        return { ...i, warehouseId, receivedQty: i.orderedQty };
       });
+
+      const updatedBatch: Batch = {
+        ...batch,
+        status: 'arrived',
+        arrivalDate: arrivalDate || todayIso(),
+        totalReceivedQty:
+          items.reduce((s, x) => s + x.orderedQty, 0) || batch.totalOrderedQty,
+      };
+
+      setState((curr) => ({
+        ...curr,
+        batches: curr.batches.map((b) => (b.id === batchId ? updatedBatch : b)),
+        batchItems: nextBatchItems,
+        stockBalances: nextBalances,
+        stockMovements: [...newMoves, ...curr.stockMovements],
+      }));
+
+      enqueueGoogleSheetOps([
+        {
+          action: 'upsert_batch',
+          data: buildSheetBatchPayload(updatedBatch, nextBatchItems, prev.batchCosts),
+        },
+        {
+          action: 'update_stock',
+          data: buildSheetStockRows({ ...prev, stockBalances: nextBalances }),
+        },
+      ]);
       showToast(t('toast_batch_received'));
     },
-    [activeUser, showToast, t]
+    [activeUser, showToast, t, enqueueGoogleSheetOps]
   );
 
   const addBatchCost = useCallback(
     (cost: Omit<BatchCost, 'id'>, alsoAddCashOut: boolean) => {
+      const prev = stateRef.current;
       const newCost: BatchCost = { ...cost, id: generateId('bc') };
-      setState((prev) => {
-        const nextCash = [...prev.cashTransactions];
-        if (alsoAddCashOut && newCost.amountMmk > 0) {
-          const isPurchase =
-            newCost.costGroup === 'deposit_30' ||
-            newCost.costGroup === 'balance_70' ||
-            newCost.costGroup === 'purchase_full';
-          const b = prev.batches.find((x) => x.id === newCost.batchId);
-          nextCash.unshift({
-            id: generateId('tx'),
-            txDate: newCost.paidDate,
-            direction: 'out',
-            category: isPurchase ? 'purchase_payment' : 'shipping_cost',
-            amountMmk: newCost.amountMmk,
-            linkedBatchId: newCost.batchId,
-            note: `${b?.roundLabel || ''} — ${newCost.label}${newCost.note ? ` (${newCost.note})` : ''}`,
-            createdBy: activeUser.name,
-          });
-        }
-        return {
-          ...prev,
-          batchCosts: [newCost, ...prev.batchCosts],
-          cashTransactions: nextCash,
-        };
-      });
+      const targetBatch = prev.batches.find((x) => x.id === newCost.batchId);
+
+      const cashEntry: CashTransaction | null =
+        alsoAddCashOut && newCost.amountMmk > 0
+          ? {
+              id: generateId('tx'),
+              txDate: newCost.paidDate,
+              direction: 'out',
+              category:
+                newCost.costGroup === 'deposit_30' ||
+                newCost.costGroup === 'balance_70' ||
+                newCost.costGroup === 'purchase_full'
+                  ? 'purchase_payment'
+                  : 'shipping_cost',
+              amountMmk: newCost.amountMmk,
+              linkedBatchId: newCost.batchId,
+              note: `${targetBatch?.roundLabel || ''} — ${newCost.label}${newCost.note ? ` (${newCost.note})` : ''}`,
+              createdBy: activeUser.name,
+            }
+          : null;
+
+      const nextCosts = [newCost, ...prev.batchCosts];
+      setState((curr) => ({
+        ...curr,
+        batchCosts: [newCost, ...curr.batchCosts],
+        cashTransactions: cashEntry ? [cashEntry, ...curr.cashTransactions] : curr.cashTransactions,
+      }));
+
+      const ops: GoogleSheetOp[] = [];
+      if (targetBatch) {
+        ops.push({
+          action: 'upsert_batch',
+          data: buildSheetBatchPayload(targetBatch, prev.batchItems, nextCosts),
+        });
+      }
+      if (cashEntry) {
+        ops.push({ action: 'upsert_cash', data: buildSheetCashPayload(cashEntry) });
+      }
+      enqueueGoogleSheetOps(ops);
       showToast(t('toast_cost_added'));
     },
-    [activeUser, showToast, t]
+    [activeUser, showToast, t, enqueueGoogleSheetOps]
   );
 
   const deleteBatchCost = useCallback(
     (costId: string) => {
-      setState((prev) => ({
-        ...prev,
-        batchCosts: prev.batchCosts.filter((c) => c.id !== costId),
+      const prev = stateRef.current;
+      const removed = prev.batchCosts.find((c) => c.id === costId);
+      const nextCosts = prev.batchCosts.filter((c) => c.id !== costId);
+      setState((curr) => ({
+        ...curr,
+        batchCosts: curr.batchCosts.filter((c) => c.id !== costId),
       }));
       if (cloudReadyRef.current) {
         deleteRowFromSupabase(
@@ -877,9 +1139,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           stateRef.current.settings.supabaseAnonKey
         );
       }
+      if (removed) {
+        const targetBatch = prev.batches.find((b) => b.id === removed.batchId);
+        if (targetBatch) {
+          enqueueGoogleSheetOps([
+            {
+              action: 'upsert_batch',
+              data: buildSheetBatchPayload(targetBatch, prev.batchItems, nextCosts),
+            },
+          ]);
+        }
+      }
       showToast(t('toast_cost_deleted'));
     },
-    [showToast, t]
+    [showToast, t, enqueueGoogleSheetOps]
   );
 
   const transferStock = useCallback(
@@ -897,7 +1170,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (params.qty <= 0) {
         return { ok: false, message: t('err_invalid_qty') };
       }
-      const existing = state.stockBalances.find(
+      const prev = stateRef.current;
+      const existing = prev.stockBalances.find(
         (b) =>
           b.variantId === params.variantId &&
           b.batchId === params.batchId &&
@@ -910,40 +1184,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       }
 
-      setState((prev) => {
-        let nextBalances = adjustBalanceInArray(
-          prev.stockBalances,
-          params.variantId,
-          params.batchId,
-          params.fromWarehouseId,
-          -params.qty
-        );
-        nextBalances = adjustBalanceInArray(
-          nextBalances,
-          params.variantId,
-          params.batchId,
-          params.toWarehouseId,
-          params.qty
-        );
-        const move: StockMovement = {
-          id: generateId('mv'),
-          moveDate: todayIso(),
-          moveType: 'transfer',
-          variantId: params.variantId,
-          batchId: params.batchId,
-          fromWarehouseId: params.fromWarehouseId,
-          toWarehouseId: params.toWarehouseId,
-          qty: params.qty,
-          refNo: `TRF-${String(Date.now()).slice(-4)}`,
-          note: params.note || 'ဂိုဒေါင်ပြောင်းရွှေ့',
-          createdBy: activeUser.name,
-        };
-        return {
-          ...prev,
-          stockBalances: nextBalances,
-          stockMovements: [move, ...prev.stockMovements],
-        };
-      });
+      let nextBalances = adjustBalanceInArray(
+        prev.stockBalances,
+        params.variantId,
+        params.batchId,
+        params.fromWarehouseId,
+        -params.qty
+      );
+      nextBalances = adjustBalanceInArray(
+        nextBalances,
+        params.variantId,
+        params.batchId,
+        params.toWarehouseId,
+        params.qty
+      );
+      const move: StockMovement = {
+        id: generateId('mv'),
+        moveDate: todayIso(),
+        moveType: 'transfer',
+        variantId: params.variantId,
+        batchId: params.batchId,
+        fromWarehouseId: params.fromWarehouseId,
+        toWarehouseId: params.toWarehouseId,
+        qty: params.qty,
+        refNo: `TRF-${String(Date.now()).slice(-4)}`,
+        note: params.note || 'ဂိုဒေါင်ပြောင်းရွှေ့',
+        createdBy: activeUser.name,
+      };
+
+      setState((curr) => ({
+        ...curr,
+        stockBalances: nextBalances,
+        stockMovements: [move, ...curr.stockMovements],
+      }));
+
+      enqueueGoogleSheetOps([
+        {
+          action: 'update_stock',
+          data: buildSheetStockRows({ ...prev, stockBalances: nextBalances }),
+        },
+      ]);
 
       showToast(
         lang === 'en'
@@ -952,7 +1232,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       return { ok: true, message: 'Success' };
     },
-    [state.stockBalances, activeUser, showToast, lang, t]
+    [activeUser, showToast, lang, t, enqueueGoogleSheetOps]
   );
 
   const adjustStockCount = useCallback(
@@ -964,50 +1244,85 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       reasonType: 'count_adjust' | 'lost';
       note: string;
     }) => {
-      setState((prev) => {
-        const existing = prev.stockBalances.find(
-          (b) =>
-            b.variantId === params.variantId &&
-            b.batchId === params.batchId &&
-            b.warehouseId === params.warehouseId
-        );
-        const currentQty = existing?.qtyOnHand || 0;
-        const diff = params.actualQty - currentQty;
-        const nextBalances = adjustBalanceInArray(
-          prev.stockBalances,
-          params.variantId,
-          params.batchId,
-          params.warehouseId,
-          diff
-        );
-        const move: StockMovement = {
-          id: generateId('mv'),
-          moveDate: todayIso(),
-          moveType: params.reasonType,
-          variantId: params.variantId,
-          batchId: params.batchId,
-          fromWarehouseId: diff < 0 ? params.warehouseId : undefined,
-          toWarehouseId: diff >= 0 ? params.warehouseId : undefined,
-          qty: Math.abs(diff),
-          refNo: params.reasonType === 'lost' ? 'LOST' : 'COUNT',
-          note:
-            params.note ||
-            `လက်ကျန်ညှိ (${currentQty} → ${params.actualQty})`,
-          createdBy: activeUser.name,
-        };
-        return {
-          ...prev,
-          stockBalances: nextBalances,
-          stockMovements: [move, ...prev.stockMovements],
-        };
-      });
+      const prev = stateRef.current;
+      const existing = prev.stockBalances.find(
+        (b) =>
+          b.variantId === params.variantId &&
+          b.batchId === params.batchId &&
+          b.warehouseId === params.warehouseId
+      );
+      const currentQty = existing?.qtyOnHand || 0;
+      const diff = params.actualQty - currentQty;
+      const nextBalances = adjustBalanceInArray(
+        prev.stockBalances,
+        params.variantId,
+        params.batchId,
+        params.warehouseId,
+        diff
+      );
+      const move: StockMovement = {
+        id: generateId('mv'),
+        moveDate: todayIso(),
+        moveType: params.reasonType,
+        variantId: params.variantId,
+        batchId: params.batchId,
+        fromWarehouseId: diff < 0 ? params.warehouseId : undefined,
+        toWarehouseId: diff >= 0 ? params.warehouseId : undefined,
+        qty: Math.abs(diff),
+        refNo: params.reasonType === 'lost' ? 'LOST' : 'COUNT',
+        note:
+          params.note ||
+          `လက်ကျန်ညှိ (${currentQty} → ${params.actualQty})`,
+        createdBy: activeUser.name,
+      };
+
+      setState((curr) => ({
+        ...curr,
+        stockBalances: nextBalances,
+        stockMovements: [move, ...curr.stockMovements],
+      }));
+
+      const ops: GoogleSheetOp[] = [
+        {
+          action: 'update_stock',
+          data: buildSheetStockRows({ ...prev, stockBalances: nextBalances }),
+        },
+      ];
+      if (params.reasonType === 'lost' && diff < 0) {
+        const variant = prev.variants.find((v) => v.id === params.variantId);
+        const szIdx = variant ? Number(variant.sizeLabel) - 36 : -1;
+        const sizes = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        if (szIdx >= 0 && szIdx < 10) sizes[szIdx] = Math.abs(diff);
+        const batch = prev.batches.find((b) => b.id === params.batchId);
+        const wh = prev.warehouses.find((w) => w.id === params.warehouseId);
+        ops.push({
+          action: 'upsert_sale',
+          data: {
+            id: move.id,
+            date: move.moveDate,
+            invoiceNo: 'LOST',
+            batch: batch?.roundLabel || '8th Batch',
+            customerName: 'LOST / Damaged',
+            phone: '',
+            type: 'Lost',
+            warehouse: wh?.name || 'Dagon Sait Kan',
+            sizes,
+            sellRate: 0,
+            cashback: 0,
+            paid: 0,
+            notes: move.note,
+          },
+        });
+      }
+      enqueueGoogleSheetOps(ops);
+
       showToast(
         params.reasonType === 'lost'
           ? t('toast_lost_recorded')
           : t('toast_count_adjusted')
       );
     },
-    [activeUser, showToast, t]
+    [activeUser, showToast, t, enqueueGoogleSheetOps]
   );
 
   const addCashTransaction = useCallback(
@@ -1021,11 +1336,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...prev,
         cashTransactions: [entry, ...prev.cashTransactions],
       }));
+      enqueueGoogleSheetOps([
+        { action: 'upsert_cash', data: buildSheetCashPayload(entry) },
+      ]);
       showToast(
         tx.direction === 'in' ? t('toast_cash_in_saved') : t('toast_cash_out_saved')
       );
     },
-    [activeUser, showToast, t]
+    [activeUser, showToast, t, enqueueGoogleSheetOps]
   );
 
   const deleteCashTransaction = useCallback(
@@ -1051,12 +1369,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (contact: Omit<Contact, 'id' | 'active'>): Contact => {
       const created: Contact = { ...contact, id: generateId('cnt'), active: true };
       setState((prev) => ({ ...prev, contacts: [created, ...prev.contacts] }));
+      if (created.contactType !== 'supplier') {
+        enqueueGoogleSheetOps([
+          { action: 'upsert_customer', data: buildSheetCustomerPayload(created) },
+        ]);
+      }
       showToast(
         lang === 'en' ? `${created.name} added` : `${created.name} ထည့်သွင်းပြီးပါပြီ`
       );
       return created;
     },
-    [showToast, lang]
+    [showToast, lang, enqueueGoogleSheetOps]
   );
 
   const addProduct = useCallback(
@@ -1138,14 +1461,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateSettings = useCallback(
     (patch: Partial<AppSettings>) => {
+      const prevSettings = stateRef.current.settings;
+      const nextRounding = patch.costRoundingMode ?? prevSettings.costRoundingMode;
+      const nextLowStock = patch.lowStockThreshold ?? prevSettings.lowStockThreshold;
       setState((prev) => ({
         ...prev,
         settings: { ...prev.settings, ...patch },
       }));
+      if (
+        patch.costRoundingMode !== undefined ||
+        patch.lowStockThreshold !== undefined
+      ) {
+        enqueueGoogleSheetOps([buildSheetSettingsOp(nextRounding, nextLowStock)]);
+      }
       const nextLang = patch.language || lang;
       showToast(translate(nextLang, 'toast_settings_saved'));
     },
-    [showToast, lang]
+    [showToast, lang, enqueueGoogleSheetOps]
   );
 
   const resetToExcelStaging = useCallback(() => {
@@ -1153,9 +1485,69 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     fresh.settings.language = state.settings.language;
     fresh.settings.supabaseUrl = state.settings.supabaseUrl;
     fresh.settings.supabaseAnonKey = state.settings.supabaseAnonKey;
+    fresh.settings.googleSheetSyncUrl = state.settings.googleSheetSyncUrl;
+    fresh.settings.googleSheetSyncKey = state.settings.googleSheetSyncKey;
+    fresh.settings.googleSheetAutoSync = state.settings.googleSheetAutoSync;
     setState(fresh);
     showToast(t('toast_staging_reset'));
-  }, [state.settings.language, state.settings.supabaseUrl, state.settings.supabaseAnonKey, showToast, t]);
+  }, [
+    state.settings.language,
+    state.settings.supabaseUrl,
+    state.settings.supabaseAnonKey,
+    state.settings.googleSheetSyncUrl,
+    state.settings.googleSheetSyncKey,
+    state.settings.googleSheetAutoSync,
+    showToast,
+    t,
+  ]);
+
+  const testGoogleSheet = useCallback(
+    async (url: string, key: string) => {
+      setGsheetStatus('syncing');
+      const res = await testGoogleSheetConnection(url, key, lang);
+      setGsheetStatus(res.ok ? (gsheetQueueRef.current.length > 0 ? 'pending' : 'connected') : 'error');
+      return { ok: res.ok, message: res.message };
+    },
+    [lang]
+  );
+
+  const syncPullFromGoogleSheet = useCallback(
+    async (silent = false) => {
+      return pullGoogleSheetSilent(!silent);
+    },
+    [pullGoogleSheetSilent]
+  );
+
+  const syncPushToGoogleSheet = useCallback(async () => {
+    const { googleSheetSyncUrl, googleSheetSyncKey } = stateRef.current.settings;
+    setGsheetStatus('syncing');
+    const res = await pushFullStateToGoogleSheet(
+      googleSheetSyncUrl,
+      googleSheetSyncKey,
+      stateRef.current,
+      lang
+    );
+    if (res.ok) {
+      gsheetQueueRef.current = [];
+      saveQueuedOps([]);
+      setGsheetPendingCount(0);
+      setGsheetStatus('connected');
+      if (res.updatedAt) {
+        setState((prev) => ({
+          ...prev,
+          settings: { ...prev.settings, isStaging: false, googleSheetLastSyncAt: res.updatedAt },
+        }));
+      }
+    } else {
+      setGsheetStatus('error');
+    }
+    showToast(res.message);
+    return { ok: res.ok, message: res.message };
+  }, [lang, showToast]);
+
+  const syncNowGoogleSheet = useCallback(async () => {
+    return pullGoogleSheetSilent(true);
+  }, [pullGoogleSheetSilent]);
 
   const testCloudConnection = useCallback(async (url: string, anonKey: string) => {
     setSyncStatus('syncing');
@@ -1242,6 +1634,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeUser,
         canViewCostProfit,
         syncStatus,
+        gsheetStatus,
+        gsheetPendingCount,
         toastMessage,
         showToast,
         setActiveUserById,
@@ -1268,6 +1662,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         testCloudConnection,
         syncPushToSupabase,
         syncPullFromSupabase,
+        testGoogleSheet,
+        syncPullFromGoogleSheet,
+        syncPushToGoogleSheet,
+        syncNowGoogleSheet,
         exportJsonBackup,
         importJsonBackup,
       }}

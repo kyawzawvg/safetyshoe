@@ -531,6 +531,10 @@ export async function pullStateFromSupabase(
             isStaging: Boolean(sRow.is_staging),
             supabaseUrl: resolvedUrl,
             supabaseAnonKey: resolvedKey,
+            googleSheetSyncUrl: fallback.settings.googleSheetSyncUrl || '',
+            googleSheetSyncKey: fallback.settings.googleSheetSyncKey || '',
+            googleSheetAutoSync: fallback.settings.googleSheetAutoSync !== false,
+            googleSheetLastSyncAt: fallback.settings.googleSheetLastSyncAt,
           }
         : { ...fallback.settings, supabaseUrl: resolvedUrl, supabaseAnonKey: resolvedKey },
       staffUsers: (usersRes.data || []).map((u) => ({

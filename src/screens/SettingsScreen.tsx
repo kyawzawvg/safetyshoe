@@ -11,10 +11,18 @@ import {
   Database,
   Shield,
   Globe,
+  FileSpreadsheet,
+  RefreshCw,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { AppLanguage, CostRoundingMode } from '../types';
 import { useAppStore } from '../store/AppStore';
 import { applyCostRounding, formatMmk } from '../lib/calculations';
+import { VANGUARD_MASTER_SHEET_URL } from '../lib/googleSheetsSync';
 import { ROUNDING_LABEL_I18N } from '../i18n/translations';
 
 export const SettingsScreen: React.FC = () => {
@@ -24,6 +32,8 @@ export const SettingsScreen: React.FC = () => {
     t,
     activeUser,
     syncStatus,
+    gsheetStatus,
+    gsheetPendingCount,
     setActiveUserById,
     updateSettings,
     updateStaffPermission,
@@ -33,6 +43,9 @@ export const SettingsScreen: React.FC = () => {
     testCloudConnection,
     syncPushToSupabase,
     syncPullFromSupabase,
+    testGoogleSheet,
+    syncPullFromGoogleSheet,
+    syncPushToGoogleSheet,
     exportJsonBackup,
     importJsonBackup,
     showToast,
@@ -44,6 +57,13 @@ export const SettingsScreen: React.FC = () => {
   const [sbKey, setSbKey] = useState(state.settings.supabaseAnonKey);
   const [cloudMsg, setCloudMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const [gsUrl, setGsUrl] = useState(state.settings.googleSheetSyncUrl || '');
+  const [gsKey, setGsKey] = useState(state.settings.googleSheetSyncKey || '');
+  const [showGsKey, setShowGsKey] = useState(false);
+  const [showGsGuide, setShowGsGuide] = useState(false);
+  const [gsMsg, setGsMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [gsBusy, setGsBusy] = useState(false);
 
   const [whName, setWhName] = useState('');
   const [whCode, setWhCode] = useState('');
@@ -105,6 +125,39 @@ export const SettingsScreen: React.FC = () => {
     const res = await syncPullFromSupabase();
     setCloudMsg({ ok: res.ok, text: res.message });
     setBusy(false);
+  };
+
+  const handleTestGoogleSheet = async () => {
+    setGsBusy(true);
+    updateSettings({
+      googleSheetSyncUrl: gsUrl.trim(),
+      googleSheetSyncKey: gsKey.trim(),
+    });
+    const res = await testGoogleSheet(gsUrl.trim(), gsKey.trim());
+    setGsMsg({ ok: res.ok, text: res.message });
+    setGsBusy(false);
+  };
+
+  const handlePullGoogleSheet = async () => {
+    setGsBusy(true);
+    updateSettings({
+      googleSheetSyncUrl: gsUrl.trim(),
+      googleSheetSyncKey: gsKey.trim(),
+    });
+    const res = await syncPullFromGoogleSheet(false);
+    setGsMsg({ ok: res.ok, text: res.message });
+    setGsBusy(false);
+  };
+
+  const handlePushGoogleSheet = async () => {
+    setGsBusy(true);
+    updateSettings({
+      googleSheetSyncUrl: gsUrl.trim(),
+      googleSheetSyncKey: gsKey.trim(),
+    });
+    const res = await syncPushToGoogleSheet();
+    setGsMsg({ ok: res.ok, text: res.message });
+    setGsBusy(false);
   };
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -215,7 +268,164 @@ export const SettingsScreen: React.FC = () => {
         </div>
       </div>
 
-      {/* 2. SUPABASE CLOUD CONNECTION & STAGING SYNC */}
+      {/* 2A. GOOGLE SHEETS 2-WAY LIVE SYNC */}
+      <div className="bg-white rounded-2xl border-2 border-emerald-200 p-5 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <h2 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
+              <FileSpreadsheet className="w-5 h-5 text-emerald-600 shrink-0" />
+              {t('set_gsheet_title')}
+            </h2>
+            <p className="text-xs text-slate-600 mt-1">{t('set_gsheet_sub')}</p>
+          </div>
+          <span
+            className={`px-3 py-1 rounded-full text-xs font-bold shrink-0 ${
+              gsheetStatus === 'connected'
+                ? 'bg-emerald-100 text-emerald-800'
+                : gsheetStatus === 'syncing' || gsheetStatus === 'pending'
+                ? 'bg-amber-100 text-amber-800'
+                : gsheetStatus === 'error'
+                ? 'bg-rose-100 text-rose-800'
+                : 'bg-slate-100 text-slate-600'
+            }`}
+          >
+            {gsheetStatus === 'connected'
+              ? t('gsheet_connected_badge')
+              : gsheetStatus === 'syncing'
+              ? t('gsheet_syncing_badge')
+              : gsheetStatus === 'pending'
+              ? `${t('gsheet_pending_badge')} (${gsheetPendingCount})`
+              : gsheetStatus === 'error'
+              ? t('gsheet_error_badge')
+              : t('gsheet_unconfigured_badge')}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">
+              {t('gsheet_url_label')}
+            </label>
+            <input
+              type="url"
+              placeholder="https://script.google.com/macros/s/.../exec"
+              value={gsUrl}
+              onChange={(e) => setGsUrl(e.target.value)}
+              className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm font-mono"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">
+              {t('gsheet_key_label')}
+            </label>
+            <div className="relative">
+              <input
+                type={showGsKey ? 'text' : 'password'}
+                placeholder="••••••••"
+                value={gsKey}
+                onChange={(e) => setGsKey(e.target.value)}
+                className="w-full h-11 pl-3 pr-10 rounded-xl border border-slate-300 text-sm font-mono"
+              />
+              <button
+                type="button"
+                onClick={() => setShowGsKey((v) => !v)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 cursor-pointer"
+                aria-label="Toggle PIN visibility"
+              >
+                {showGsKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <label className="flex items-center gap-2.5 text-xs font-semibold text-slate-700 bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-200 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={state.settings.googleSheetAutoSync !== false}
+            onChange={(e) => updateSettings({ googleSheetAutoSync: e.target.checked })}
+            className="w-4 h-4 accent-emerald-600"
+          />
+          <span>{t('gsheet_autosync_label')}</span>
+        </label>
+
+        {state.settings.googleSheetLastSyncAt && (
+          <div className="text-[11px] text-slate-500">
+            {t('gsheet_last_sync')}:{' '}
+            <strong className="text-slate-700">
+              {new Date(state.settings.googleSheetLastSyncAt).toLocaleString()}
+            </strong>
+          </div>
+        )}
+
+        {gsMsg && (
+          <div
+            className={`p-3 rounded-xl text-xs font-bold ${
+              gsMsg.ok
+                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                : 'bg-rose-50 text-rose-800 border border-rose-200'
+            }`}
+          >
+            {gsMsg.text}
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            disabled={gsBusy}
+            onClick={handleTestGoogleSheet}
+            className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs sm:text-sm rounded-xl cursor-pointer disabled:opacity-50"
+          >
+            {t('gsheet_btn_test')}
+          </button>
+          <button
+            disabled={gsBusy}
+            onClick={handlePullGoogleSheet}
+            className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm rounded-xl flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${gsBusy ? 'animate-spin' : ''}`} />
+            {t('gsheet_btn_pull')}
+          </button>
+          <button
+            disabled={gsBusy}
+            onClick={handlePushGoogleSheet}
+            className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm rounded-xl cursor-pointer disabled:opacity-50"
+          >
+            {t('gsheet_btn_push')}
+          </button>
+          <a
+            href={VANGUARD_MASTER_SHEET_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-4 py-2.5 bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-xs sm:text-sm rounded-xl flex items-center gap-1.5"
+          >
+            <ExternalLink className="w-4 h-4" />
+            {t('gsheet_btn_open')}
+          </a>
+        </div>
+
+        {/* Collapsible 2-Minute Setup Guide */}
+        <div className="border-t border-slate-100 pt-3">
+          <button
+            type="button"
+            onClick={() => setShowGsGuide((v) => !v)}
+            className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+          >
+            {showGsGuide ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            {t('gsheet_guide_toggle')}
+          </button>
+          {showGsGuide && (
+            <div className="mt-2.5 p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-slate-700 space-y-1.5 leading-relaxed">
+              <div>{t('gsheet_guide_1')}</div>
+              <div>{t('gsheet_guide_2')}</div>
+              <div>{t('gsheet_guide_3')}</div>
+              <div>{t('gsheet_guide_4')}</div>
+              <div>{t('gsheet_guide_5')}</div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 2B. SUPABASE CLOUD CONNECTION & STAGING SYNC */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

@@ -16,6 +16,8 @@ import {
   UserCheck,
   Smartphone,
   Globe,
+  RefreshCw,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { ScreenId } from '../types';
 import { useAppStore } from '../store/AppStore';
@@ -54,8 +56,11 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
     activeUser,
     canViewCostProfit,
     syncStatus,
+    gsheetStatus,
+    gsheetPendingCount,
     toastMessage,
     updateSettings,
+    syncNowGoogleSheet,
   } = useAppStore();
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -123,22 +128,42 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
           </div>
 
           <button
-            onClick={() => onNavigate('settings')}
+            onClick={() =>
+              gsheetStatus === 'unconfigured'
+                ? onNavigate('settings')
+                : void syncNowGoogleSheet()
+            }
             className="w-full flex items-center justify-between text-xs px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition cursor-pointer"
           >
-            <span className="flex items-center gap-1.5">
-              {syncStatus === 'connected' ? (
-                <Cloud className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="flex items-center gap-1.5 min-w-0 truncate">
+              {gsheetStatus === 'connected' ? (
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              ) : gsheetStatus === 'syncing' ? (
+                <RefreshCw className="w-3.5 h-3.5 text-amber-400 animate-spin shrink-0" />
+              ) : gsheetStatus === 'pending' ? (
+                <RefreshCw className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              ) : syncStatus === 'connected' ? (
+                <Cloud className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               ) : (
-                <CloudOff className="w-3.5 h-3.5 text-amber-400" />
+                <CloudOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               )}
-              {syncStatus === 'connected'
-                ? t('supabase_connected')
-                : syncStatus === 'syncing'
-                ? t('syncing')
-                : t('staging_local')}
+              <span className="truncate">
+                {gsheetStatus === 'connected'
+                  ? t('gsheet_connected_badge')
+                  : gsheetStatus === 'syncing'
+                  ? t('gsheet_syncing_badge')
+                  : gsheetStatus === 'pending'
+                  ? `${t('gsheet_pending_badge')} (${gsheetPendingCount})`
+                  : gsheetStatus === 'error'
+                  ? t('gsheet_error_badge')
+                  : syncStatus === 'connected'
+                  ? t('supabase_connected')
+                  : t('staging_local')}
+              </span>
             </span>
-            <span className="text-amber-400 font-semibold">{t('edit_btn')}</span>
+            <span className="text-amber-400 font-semibold shrink-0 ml-1">
+              {gsheetStatus === 'unconfigured' ? t('edit_btn') : 'Sync'}
+            </span>
           </button>
 
           {!isNativeApp && (
@@ -182,23 +207,51 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
               <span>{lang === 'my' ? 'EN' : 'မြန်မာ'}</span>
             </button>
 
-            <span
-              className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold ${
-                syncStatus === 'connected'
+            {/* 1-Tap Google Sheet Sync Pill */}
+            <button
+              onClick={() =>
+                gsheetStatus === 'unconfigured'
+                  ? onNavigate('settings')
+                  : void syncNowGoogleSheet()
+              }
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                gsheetStatus === 'connected'
+                  ? 'bg-emerald-500/20 text-emerald-300 lg:bg-emerald-100 lg:text-emerald-800 hover:bg-emerald-200/80'
+                  : gsheetStatus === 'syncing' || gsheetStatus === 'pending'
+                  ? 'bg-amber-500/20 text-amber-300 lg:bg-amber-100 lg:text-amber-800'
+                  : gsheetStatus === 'error'
+                  ? 'bg-rose-500/20 text-rose-300 lg:bg-rose-100 lg:text-rose-800'
+                  : syncStatus === 'connected'
                   ? 'bg-emerald-500/20 text-emerald-300 lg:bg-emerald-100 lg:text-emerald-800'
-                  : 'bg-amber-500/20 text-amber-300 lg:bg-amber-100 lg:text-amber-800'
+                  : 'bg-slate-800 text-slate-300 lg:bg-slate-100 lg:text-slate-700 hover:border-amber-500'
               }`}
+              title={t('set_gsheet_title')}
             >
-              {syncStatus === 'connected' ? (
-                <>
-                  <Cloud className="w-3.5 h-3.5" /> Supabase
-                </>
+              {gsheetStatus === 'syncing' ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : gsheetStatus === 'connected' ? (
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+              ) : gsheetStatus === 'pending' ? (
+                <RefreshCw className="w-3.5 h-3.5" />
+              ) : syncStatus === 'connected' ? (
+                <Cloud className="w-3.5 h-3.5" />
               ) : (
-                <>
-                  <CloudOff className="w-3.5 h-3.5" /> Staging
-                </>
+                <FileSpreadsheet className="w-3.5 h-3.5" />
               )}
-            </span>
+              <span className="hidden sm:inline">
+                {gsheetStatus === 'connected'
+                  ? t('gsheet_sync_now')
+                  : gsheetStatus === 'syncing'
+                  ? t('gsheet_syncing_badge')
+                  : gsheetStatus === 'pending'
+                  ? `${t('gsheet_pending_badge')} (${gsheetPendingCount})`
+                  : gsheetStatus === 'error'
+                  ? t('gsheet_error_badge')
+                  : syncStatus === 'connected'
+                  ? 'Supabase'
+                  : t('gsheet_sync_now')}
+              </span>
+            </button>
 
             <button
               onClick={() => onNavigate('settings')}

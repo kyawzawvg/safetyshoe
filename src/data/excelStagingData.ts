@@ -1,4 +1,5 @@
 import { DEFAULT_SUPABASE_KEY, DEFAULT_SUPABASE_URL } from '../lib/supabase';
+import { DEFAULT_GSHEET_SYNC_KEY, DEFAULT_GSHEET_SYNC_URL } from '../lib/googleSheetsSync';
 import {
   AppStateData,
   Batch,
@@ -790,6 +791,9 @@ export function createExcelStagingState(): AppStateData {
       isStaging: true,
       supabaseUrl: DEFAULT_SUPABASE_URL,
       supabaseAnonKey: DEFAULT_SUPABASE_KEY,
+      googleSheetSyncUrl: DEFAULT_GSHEET_SYNC_URL,
+      googleSheetSyncKey: DEFAULT_GSHEET_SYNC_KEY,
+      googleSheetAutoSync: true,
     },
     staffUsers,
     warehouses,

@@ -14,6 +14,10 @@ export interface AppSettings {
   isStaging: boolean;
   supabaseUrl: string;
   supabaseAnonKey: string;
+  googleSheetSyncUrl: string;
+  googleSheetSyncKey: string;
+  googleSheetAutoSync: boolean;
+  googleSheetLastSyncAt?: string;
 }
 
 export interface StaffUser {
