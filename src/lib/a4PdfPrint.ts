@@ -1,4 +1,5 @@
 import { AppLanguage, AppStateData, Sale } from '../types';
+import { VANGUARD_PDF_LOGO_SVG } from '../components/VanguardLogo';
 
 function esc(str: string): string {
   return String(str || '')
@@ -67,18 +68,19 @@ export function openFormalA4Pdf(
           .join(' + ');
 
   const logoHtml = settings.companyLogoDataUrl
-    ? `<img src="${settings.companyLogoDataUrl}" alt="Logo" style="max-height:64px;max-width:170px;object-fit:contain;" />`
-    : `<div style="width:52px;height:52px;border-radius:12px;background:#0F172A;color:#F59E0B;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:22px;letter-spacing:1px;">VG</div>`;
+    ? `<img src="${settings.companyLogoDataUrl}" alt="Logo" style="max-height:64px;max-width:190px;object-fit:contain;" />`
+    : VANGUARD_PDF_LOGO_SVG;
 
-  const companyAddress = settings.companyAddress || 'Yangon, Myanmar';
-  const companyPhone = settings.companyPhone || '';
-  const companyEmail = settings.companyEmail || '';
+  const companyAddress =
+    settings.companyAddress || 'No. 176, Nguwah street, Ahlone township, Yangon.';
+  const companyPhone = settings.companyPhone || '+95 941 799 244';
+  const companyEmail = settings.companyEmail || 'www.facebook.com/vanguardsafetymm';
   const bankInfo = settings.companyBankInfo || '';
   const terms = isQuote
     ? settings.quotationTerms ||
       '1. Prices are quoted in Myanmar Kyat (MMK) and valid for 7 days from quotation date.\n2. Delivery schedule will be confirmed upon order confirmation.'
     : settings.invoiceTerms ||
-      '1. Goods sold are inspected and delivered in good condition.\n2. Please check sizes and quantities upon delivery.';
+      'All shoes are exchangeable within 6 months warranty, require batch no. and invoice number.';
 
   const rowsHtml = sale.items
     .filter((it) => it.qty - it.returnedQty > 0)
@@ -138,28 +140,28 @@ export function openFormalA4Pdf(
     }
     .toolbar {
       position: sticky; top: 0; z-index: 10;
-      background: #0F172A; color: #FFF; padding: 10px 18px;
+      background: #1E3A6D; color: #FFF; padding: 10px 18px;
       display: flex; align-items: center; justify-content: space-between; gap: 12px;
     }
     .toolbar button {
-      background: #F59E0B; color: #0F172A; border: none; padding: 8px 18px;
+      background: #DCE9F5; color: #1E3A6D; border: none; padding: 8px 18px;
       border-radius: 8px; font-weight: 800; font-size: 13px; cursor: pointer;
     }
     .page {
       width: 210mm; min-height: 297mm; margin: 16px auto; background: #FFF;
-      padding: 16mm 16mm 14mm; box-shadow: 0 8px 30px rgba(15,23,42,0.12);
+      padding: 16mm 16mm 14mm; box-shadow: 0 8px 30px rgba(30,58,109,0.12);
       display: flex; flex-direction: column;
     }
     .header {
       display: flex; justify-content: space-between; align-items: flex-start;
-      border-bottom: 3px solid #0F172A; padding-bottom: 14px; margin-bottom: 18px;
+      border-bottom: 3px solid #1E5AA8; padding-bottom: 14px; margin-bottom: 18px;
     }
-    .brand { display: flex; gap: 14px; align-items: flex-start; max-width: 60%; }
-    .company-name { font-size: 20px; font-weight: 900; color: #0F172A; margin: 0; letter-spacing: 0.3px; }
-    .company-meta { font-size: 11px; color: #475569; margin-top: 4px; line-height: 1.5; white-space: pre-line; }
+    .brand { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; max-width: 60%; }
+    .company-name { font-size: 15px; font-weight: 800; color: #1E5AA8; margin: 0; letter-spacing: 0.3px; }
+    .company-meta { font-size: 11px; color: #475569; margin-top: 2px; line-height: 1.5; white-space: pre-line; }
     .doc-box { text-align: right; }
-    .doc-title { font-size: 22px; font-weight: 900; color: #0F172A; letter-spacing: 1px; margin: 0; }
-    .doc-sub { font-size: 12px; color: #D97706; font-weight: 700; margin-top: 2px; }
+    .doc-title { font-size: 22px; font-weight: 900; color: #1E5AA8; letter-spacing: 1px; margin: 0; }
+    .doc-sub { font-size: 12px; color: #55689F; font-weight: 700; margin-top: 2px; }
     .doc-badge {
       display: inline-block; margin-top: 8px; padding: 3px 10px; border-radius: 999px;
       font-size: 10px; font-weight: 800; border: 1.5px solid ${statusColor}; color: ${statusColor};
@@ -168,41 +170,42 @@ export function openFormalA4Pdf(
       display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; margin-bottom: 18px;
     }
     .box {
-      border: 1px solid #E2E8F0; border-radius: 10px; padding: 12px 14px; background: #F8FAFC;
+      border: 1px solid #8EB6DB; border-radius: 8px; overflow: hidden; background: #FFF;
     }
     .box-title {
-      font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.8px;
-      color: #64748B; margin-bottom: 6px;
+      font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.7px;
+      color: #1E3A6D; background: #DCE9F5; padding: 6px 12px; border-bottom: 1px solid #8EB6DB;
     }
+    .box-body { padding: 10px 12px; }
     .meta-row { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; gap: 8px; }
-    .meta-row span:first-child { color: #64748B; }
+    .meta-row span:first-child { color: #1E5AA8; font-weight: 600; }
     .meta-row span:last-child { font-weight: 700; color: #0F172A; text-align: right; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 12px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 12px; border: 1px solid #8EB6DB; }
     thead th {
-      background: #0F172A; color: #FFF; padding: 9px 10px; font-weight: 700; font-size: 11px;
-      text-transform: uppercase; letter-spacing: 0.4px;
+      background: #DCE9F5; color: #1E3A6D; padding: 9px 10px; font-weight: 800; font-size: 11px;
+      text-transform: uppercase; letter-spacing: 0.4px; border: 1px solid #8EB6DB;
     }
-    tbody td { padding: 8px 10px; border-bottom: 1px solid #E2E8F0; }
-    tbody tr:nth-child(even) { background: #F8FAFC; }
+    tbody td { padding: 8px 10px; border: 1px solid #B7D1EA; }
+    tbody tr:nth-child(even) { background: #F6FAFE; }
     .totals-wrap { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; margin-top: 4px; }
     .notes-col { flex: 1; font-size: 11px; color: #475569; line-height: 1.6; }
-    .totals-box { width: 260px; border: 1px solid #CBD5E1; border-radius: 10px; overflow: hidden; }
-    .t-row { display: flex; justify-content: space-between; padding: 8px 12px; font-size: 12px; border-bottom: 1px solid #E2E8F0; }
-    .t-row.grand { background: #0F172A; color: #FFF; font-size: 14px; font-weight: 900; border-bottom: none; }
+    .totals-box { width: 260px; border: 1px solid #8EB6DB; border-radius: 8px; overflow: hidden; }
+    .t-row { display: flex; justify-content: space-between; padding: 8px 12px; font-size: 12px; border-bottom: 1px solid #DCE9F5; }
+    .t-row.grand { background: #8EB6DB; color: #0F172A; font-size: 14px; font-weight: 900; border-bottom: none; }
     .t-row.due { background: #FEF2F2; color: #B91C1C; font-weight: 800; border-bottom: none; }
     .bank-box {
-      margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: #FFFBEB;
-      border: 1px solid #FDE68A; font-size: 11px; color: #78350F; white-space: pre-line;
+      margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: #F0F6FC;
+      border: 1px solid #8EB6DB; font-size: 11px; color: #1E3A6D; white-space: pre-line;
     }
     .terms-box {
-      margin-top: 10px; font-size: 10.5px; color: #64748B; white-space: pre-line; line-height: 1.5;
+      margin-top: 10px; font-size: 10.5px; color: #475569; white-space: pre-line; line-height: 1.5; font-style: italic;
     }
     .signatures {
       margin-top: auto; padding-top: 28px; display: grid; grid-template-columns: 1fr 1fr; gap: 40px;
     }
     .sig-line {
-      border-top: 1.5px solid #94A3B8; padding-top: 6px; text-align: center;
-      font-size: 11px; color: #475569; font-weight: 600;
+      border-top: 1.5px solid #1E5AA8; padding-top: 6px; text-align: center;
+      font-size: 11px; color: #1E5AA8; font-weight: 700;
     }
     @media print {
       body { background: #FFF; }
@@ -235,19 +238,23 @@ export function openFormalA4Pdf(
 
     <div class="meta-grid">
       <div class="box">
-        <div class="box-title">${isQuote ? 'Quotation For / ဖောက်သည်' : 'Bill To / ဖောက်သည်'}</div>
-        <div style="font-size:14px;font-weight:800;color:#0F172A;margin-bottom:4px;">${esc(sale.customerName)}</div>
-        ${customer?.phone ? `<div style="font-size:11.5px;color:#475569;">Phone: ${esc(customer.phone)}</div>` : ''}
-        ${customer?.address ? `<div style="font-size:11.5px;color:#475569;">Address: ${esc(customer.address)}</div>` : ''}
-        ${sale.deliverySite ? `<div style="font-size:11.5px;color:#475569;">Delivery: ${esc(sale.deliverySite)}</div>` : ''}
+        <div class="box-title">${isQuote ? 'Quotation For / ဖောက်သည်' : 'Ship To / Bill To'}</div>
+        <div class="box-body">
+          <div style="font-size:14px;font-weight:800;color:#0F172A;margin-bottom:4px;">${esc(sale.customerName)}</div>
+          ${customer?.phone ? `<div style="font-size:11.5px;color:#475569;">Phone: ${esc(customer.phone)}</div>` : ''}
+          ${customer?.address ? `<div style="font-size:11.5px;color:#475569;">Address: ${esc(customer.address)}</div>` : ''}
+          ${sale.deliverySite ? `<div style="font-size:11.5px;color:#475569;">Delivery: ${esc(sale.deliverySite)}</div>` : ''}
+        </div>
       </div>
       <div class="box">
         <div class="box-title">Document Details</div>
-        <div class="meta-row"><span>${isQuote ? 'Quote No:' : 'Invoice No:'}</span><span>#${esc(sale.invoiceNo)}</span></div>
-        <div class="meta-row"><span>Date:</span><span>${esc(sale.saleDate)}</span></div>
-        ${sale.creditDueDate && sale.unpaidMmk > 0 ? `<div class="meta-row"><span>Due Date:</span><span style="color:#B91C1C;">${esc(sale.creditDueDate)}</span></div>` : ''}
-        <div class="meta-row"><span>Batch:</span><span>${esc(batchLabel)}</span></div>
-        <div class="meta-row"><span>Warehouse:</span><span>${esc(wh?.name || 'Dagon Sait Kan')}</span></div>
+        <div class="box-body">
+          <div class="meta-row"><span>${isQuote ? 'Quote No:' : 'Invoice No:'}</span><span>#${esc(sale.invoiceNo)}</span></div>
+          <div class="meta-row"><span>Date:</span><span>${esc(sale.saleDate)}</span></div>
+          ${sale.creditDueDate && sale.unpaidMmk > 0 ? `<div class="meta-row"><span>Due Date:</span><span style="color:#B91C1C;">${esc(sale.creditDueDate)}</span></div>` : ''}
+          <div class="meta-row"><span>Batch:</span><span>${esc(batchLabel)}</span></div>
+          <div class="meta-row"><span>Warehouse:</span><span>${esc(wh?.name || 'Dagon Sait Kan')}</span></div>
+        </div>
       </div>
     </div>
 

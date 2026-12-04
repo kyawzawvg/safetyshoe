@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { ShieldCheck, Lock, User, Eye, EyeOff, Globe, Smartphone } from 'lucide-react';
+import { Lock, User, Eye, EyeOff, Globe, Smartphone } from 'lucide-react';
 import { useAppStore } from '../store/AppStore';
+import { VanguardShieldIcon } from '../components/VanguardLogo';
 
 export const LoginScreen: React.FC = () => {
   const { lang, t, login, updateSettings } = useAppStore();
@@ -27,30 +28,33 @@ export const LoginScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4 relative overflow-hidden">
+    <div className="min-h-screen bg-[#10203D] flex flex-col items-center justify-center p-4 relative overflow-hidden">
       {/* Subtle ambient glow */}
-      <div className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-amber-500/15 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-emerald-500/10 blur-3xl" />
+      <div className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-[#1E5AA8]/30 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-[#8EB6DB]/20 blur-3xl" />
 
       {/* Top right language switcher */}
       <div className="absolute top-4 right-4">
         <button
           type="button"
           onClick={() => updateSettings({ language: lang === 'my' ? 'en' : 'my' })}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-slate-900 text-amber-300 border border-slate-700 hover:border-amber-500 transition cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-[#182E54] text-blue-100 border border-[#2D4B80] hover:border-blue-400 transition cursor-pointer"
         >
-          <Globe className="w-3.5 h-3.5 text-amber-400" />
+          <Globe className="w-3.5 h-3.5 text-blue-300" />
           <span>{lang === 'my' ? 'EN' : 'မြန်မာ'}</span>
         </button>
       </div>
 
-      <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl p-6 sm:p-7 space-y-6 relative z-10">
+      <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl p-6 sm:p-7 space-y-6 relative z-10 border border-blue-100">
         <div className="text-center space-y-2">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center shadow-md">
-            <ShieldCheck className="w-8 h-8" />
+          <div className="flex items-center justify-center gap-2.5">
+            <VanguardShieldIcon className="w-12 h-14 drop-shadow-sm" />
+            <div className="text-left leading-tight">
+              <div className="text-2xl font-normal tracking-[0.18em] text-slate-700">VANGUARD</div>
+              <div className="text-[10px] font-bold tracking-[0.22em] text-[#55689F]">SAFETY PRIORITY</div>
+            </div>
           </div>
-          <h1 className="text-xl font-extrabold text-slate-900">{t('login_title')}</h1>
-          <p className="text-xs text-slate-500 leading-relaxed">{t('login_sub')}</p>
+          <p className="text-xs text-slate-500 leading-relaxed pt-1">{t('login_sub')}</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -67,7 +71,7 @@ export const LoginScreen: React.FC = () => {
                 placeholder={t('login_user_ph')}
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                className="w-full h-11 pl-10 pr-3 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 focus:outline-none focus:border-amber-500"
+                className="w-full h-11 pl-10 pr-3 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#1E5AA8]"
               />
             </div>
           </div>
@@ -85,7 +89,7 @@ export const LoginScreen: React.FC = () => {
                 placeholder={t('login_pass_ph')}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full h-11 pl-10 pr-10 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 focus:outline-none focus:border-amber-500"
+                className="w-full h-11 pl-10 pr-10 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#1E5AA8]"
               />
               <button
                 type="button"
@@ -107,7 +111,7 @@ export const LoginScreen: React.FC = () => {
           <button
             type="submit"
             disabled={busy}
-            className="w-full h-12 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-sm shadow-sm transition cursor-pointer disabled:opacity-50"
+            className="w-full h-12 rounded-xl bg-[#1E5AA8] hover:bg-[#17488A] text-white font-extrabold text-sm shadow-sm transition cursor-pointer disabled:opacity-50"
           >
             {busy ? t('login_loading') : t('login_btn')}
           </button>

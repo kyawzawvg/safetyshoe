@@ -12,7 +12,6 @@ import {
   CloudOff,
   Menu,
   X,
-  ShieldCheck,
   UserCheck,
   Smartphone,
   Globe,
@@ -25,6 +24,7 @@ import { ScreenId } from '../types';
 import { useAppStore } from '../store/AppStore';
 import { TranslationKey } from '../i18n/translations';
 import { APK_DOWNLOAD_URL, APP_VERSION, checkForApkUpdate } from '../lib/appVersion';
+import { VanguardShieldIcon } from './VanguardLogo';
 
 interface NavItem {
   id: ScreenId;
@@ -102,15 +102,15 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-slate-900 text-slate-100 border-r border-slate-800 no-print">
-        <div className="px-5 py-5 border-b border-slate-800 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center font-extrabold shadow-sm shrink-0">
-            <ShieldCheck className="w-6 h-6" />
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-[#142544] text-slate-100 border-r border-[#233B66] no-print">
+        <div className="px-5 py-5 border-b border-[#233B66] flex items-center gap-3">
+          <div className="w-10 h-10 flex items-center justify-center shrink-0">
+            <VanguardShieldIcon className="w-10 h-11 drop-shadow-sm" />
           </div>
           <div className="min-w-0">
-            <div className="font-bold text-base truncate text-white">Vanguard</div>
-            <div className="text-xs text-slate-400 truncate">
-              {state.settings.isStaging ? t('staging_badge') : t('cloud_badge')}
+            <div className="font-bold text-base tracking-wider truncate text-white">VANGUARD</div>
+            <div className="text-[10px] tracking-widest text-blue-200/90 font-semibold truncate">
+              SAFETY PRIORITY
             </div>
           </div>
         </div>
@@ -125,8 +125,8 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
                 onClick={() => onNavigate(item.id)}
                 className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-left text-sm font-medium transition-colors cursor-pointer ${
                   isActive
-                    ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    ? 'bg-[#1E5AA8] text-white font-bold shadow-sm'
+                    : 'text-blue-100/80 hover:bg-[#1E355E] hover:text-white'
                 }`}
               >
                 <Icon className="w-5 h-5 shrink-0" />
@@ -208,10 +208,10 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 lg:pl-64 flex flex-col min-h-screen">
         {/* Top Header */}
-        <header className="sticky top-0 z-30 bg-slate-900 text-white lg:bg-white lg:text-slate-900 border-b border-slate-800 lg:border-slate-200 px-4 py-3 flex items-center justify-between gap-2.5 no-print">
+        <header className="sticky top-0 z-30 bg-[#142544] text-white lg:bg-white lg:text-slate-900 border-b border-[#233B66] lg:border-slate-200 px-4 py-3 flex items-center justify-between gap-2.5 no-print">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="lg:hidden w-8 h-8 rounded-lg bg-amber-500 text-slate-950 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-5 h-5" />
+            <div className="lg:hidden w-8 h-9 flex items-center justify-center shrink-0">
+              <VanguardShieldIcon className="w-8 h-9" />
             </div>
             <div className="min-w-0">
               <h1 className="font-bold text-base lg:text-lg truncate">
@@ -357,7 +357,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
                   setMoreOpen(false);
                 }}
                 className={`flex flex-col items-center justify-center gap-0.5 transition-colors ${
-                  isActive ? 'text-amber-600 font-bold' : 'text-slate-500'
+                  isActive ? 'text-[#1E5AA8] font-bold' : 'text-slate-500'
                 }`}
               >
                 <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.5]' : ''}`} />
@@ -369,7 +369,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
             onClick={() => setMoreOpen((v) => !v)}
             className={`flex flex-col items-center justify-center gap-0.5 transition-colors ${
               moreOpen || mobileMore.some((m) => m.id === activeScreen)
-                ? 'text-amber-600 font-bold'
+                ? 'text-[#1E5AA8] font-bold'
                 : 'text-slate-500'
             }`}
           >
