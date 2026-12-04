@@ -55,9 +55,10 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
   const [customerId, setCustomerId] = useState('cus_maxenergy');
   const [customCustomerName, setCustomCustomerName] = useState('');
   const [warehouseId, setWarehouseId] = useState(state.warehouses[0]?.id || 'wh_dsk');
-  const [batchId, setBatchId] = useState('bat_8');
+  const [batchBlocks, setBatchBlocks] = useState<
+    Array<{ key: string; batchId: string; sizeQtys: Record<string, string> }>
+  >([{ key: 'blk_1', batchId: 'bat_8', sizeQtys: {} }]);
   const [sellPrice, setSellPrice] = useState('105000');
-  const [sizeQtys, setSizeQtys] = useState<Record<string, string>>({});
   const [cashbackPerPair, setCashbackPerPair] = useState('0');
   const [payMode, setPayMode] = useState<'full' | 'credit' | 'partial'>('full');
   const [partialPaid, setPartialPaid] = useState('');
@@ -67,37 +68,71 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
   const customers = state.contacts.filter(
     (c) => c.contactType === 'customer' || c.contactType === 'both'
   );
-  const selectedBatch = state.batches.find((b) => b.id === batchId);
-  const selectedProductId = selectedBatch?.productId || 'prod_vanguard';
-  const batchVariants = state.variants
-    .filter((v) => v.productId === selectedProductId)
-    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const arrivedBatches = state.batches.filter((b) => b.status !== 'ordered');
 
-  const batchCostInfo = selectedBatch
-    ? calculateBatchLandedCost(
-        selectedBatch,
+  const getBatchUnitCost = (bId: string) => {
+    const b = state.batches.find((x) => x.id === bId);
+    if (!b) return 0;
+    return (
+      calculateBatchLandedCost(
+        b,
         state.batchCosts,
         state.batchItems,
         state.settings.costRoundingMode
-      )
-    : null;
-  const unitCost = batchCostInfo?.unitLandedCostMmk || 0;
+      )?.unitLandedCostMmk || 0
+    );
+  };
 
-  const totalFormQty = Object.values(sizeQtys).reduce((s, v) => s + (Number(v) || 0), 0);
+  const formatSaleBatches = (sale: Sale) => {
+    const counts = new Map<string, number>();
+    for (const it of sale.items) {
+      const bId = it.batchId || sale.batchId || '';
+      const net = Math.max(0, it.qty - it.returnedQty);
+      if (!bId || net <= 0) continue;
+      counts.set(bId, (counts.get(bId) || 0) + net);
+    }
+    if (counts.size <= 1) {
+      const bId = [...counts.keys()][0] || sale.batchId;
+      const b = state.batches.find((x) => x.id === bId);
+      return b ? `${b.roundLabel} (${b.batchCode})` : bId || 'Batch';
+    }
+    return [...counts.entries()]
+      .map(([bId, qty]) => {
+        const b = state.batches.find((x) => x.id === bId);
+        return `${b?.roundLabel || bId} (${formatNumber(qty)})`;
+      })
+      .join(' + ');
+  };
+
+  const totalFormQty = batchBlocks.reduce(
+    (sum, blk) =>
+      sum + Object.values(blk.sizeQtys).reduce((s, v) => s + (Number(v) || 0), 0),
+    0
+  );
   const effectiveUnitPrice =
     docType === 'sample' || docType === 'gift' ? 0 : Number(sellPrice) || 0;
   const formTotalSale = totalFormQty * effectiveUnitPrice;
   const formCashback = totalFormQty * (Number(cashbackPerPair) || 0);
-  const formProfit = formTotalSale - totalFormQty * unitCost - formCashback;
+  const formTotalCost = batchBlocks.reduce((sum, blk) => {
+    const blkQty = Object.values(blk.sizeQtys).reduce((s, v) => s + (Number(v) || 0), 0);
+    return sum + blkQty * getBatchUnitCost(blk.batchId);
+  }, 0);
+  const formProfit = formTotalSale - formTotalCost - formCashback;
 
   const handleSaveSale = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanMap: Record<string, number> = {};
-    for (const [vid, val] of Object.entries(sizeQtys)) {
-      const n = Number(val) || 0;
-      if (n > 0) cleanMap[vid] = n;
+    const batchAllocations: Array<{ batchId: string; sizeQtys: Record<string, number> }> = [];
+    for (const blk of batchBlocks) {
+      const cleanMap: Record<string, number> = {};
+      for (const [vid, val] of Object.entries(blk.sizeQtys)) {
+        const n = Number(val) || 0;
+        if (n > 0) cleanMap[vid] = n;
+      }
+      if (Object.keys(cleanMap).length > 0) {
+        batchAllocations.push({ batchId: blk.batchId, sizeQtys: cleanMap });
+      }
     }
-    if (Object.keys(cleanMap).length === 0) return;
+    if (batchAllocations.length === 0) return;
 
     const chosenCustomer = customers.find((c) => c.id === customerId);
     const finalName =
@@ -125,9 +160,10 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
       customerId: customerId === '__custom__' ? undefined : customerId,
       customerName: finalName,
       warehouseId,
-      batchId,
+      batchId: batchAllocations[0].batchId,
       unitSellPriceMmk: effectiveUnitPrice,
-      sizeQtys: cleanMap,
+      sizeQtys: batchAllocations[0].sizeQtys,
+      batchAllocations,
       cashbackMmk: formCashback,
       paidMmk,
       creditDueDate,
@@ -136,7 +172,7 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
     });
 
     setNewSaleOpen(false);
-    setSizeQtys({});
+    setBatchBlocks([{ key: 'blk_1', batchId: batchAllocations[0].batchId, sizeQtys: {} }]);
     setNotes('');
     setCashbackPerPair('0');
     setVoucherSale(created);
@@ -147,7 +183,13 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
     if (filterTab === 'quotation' && s.docType !== 'quotation') return false;
     if (filterTab === 'sample' && s.docType !== 'sample' && s.docType !== 'gift')
       return false;
-    if (batchFilter !== 'all' && s.batchId !== batchFilter) return false;
+    if (
+      batchFilter !== 'all' &&
+      s.batchId !== batchFilter &&
+      !s.items.some((it) => it.batchId === batchFilter)
+    ) {
+      return false;
+    }
     if (search.trim()) {
       const q = search.toLowerCase();
       return (
@@ -162,12 +204,12 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
   const activeVoucher = voucherSale
     ? state.sales.find((s) => s.id === voucherSale.id) || voucherSale
     : null;
-  const activeVoucherBatch = activeVoucher
-    ? state.batches.find((b) => b.id === activeVoucher.batchId)
-    : null;
   const activeVoucherWh = activeVoucher
     ? state.warehouses.find((w) => w.id === activeVoucher.warehouseId)
     : null;
+  const activeVoucherHasMixedBatches = activeVoucher
+    ? new Set(activeVoucher.items.map((i) => i.batchId || activeVoucher.batchId)).size > 1
+    : false;
 
   return (
     <div className="space-y-4">
@@ -231,7 +273,6 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
       {/* Sales Cards List */}
       <div className="space-y-2.5">
         {filteredSales.map((s) => {
-          const batch = state.batches.find((b) => b.id === s.batchId);
           return (
             <div
               key={s.id}
@@ -258,7 +299,7 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
                     )}
                   </div>
                   <div className="text-xs text-slate-500 mm-num">
-                    {s.saleDate} • {batch?.roundLabel || 'Batch'} •{' '}
+                    {s.saleDate} • {formatSaleBatches(s)} •{' '}
                     <span className="font-bold text-slate-700">
                       {formatNumber(s.totalQty)} {t('pair_unit')}
                     </span>{' '}
@@ -411,87 +452,163 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
-                  {t('from_wh_lbl')}
-                </label>
-                <select
-                  value={warehouseId}
-                  onChange={(e) => setWarehouseId(e.target.value)}
-                  className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm bg-white font-semibold"
-                >
-                  {state.warehouses
-                    .filter((w) => w.active)
-                    .map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.name}
-                      </option>
-                    ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
-                  {t('choose_batch_lbl')}
-                </label>
-                <select
-                  value={batchId}
-                  onChange={(e) => {
-                    setBatchId(e.target.value);
-                    setSizeQtys({});
-                  }}
-                  className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm bg-white font-semibold"
-                >
-                  {state.batches
-                    .filter((b) => b.status !== 'ordered')
-                    .map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.roundLabel} — {b.batchCode}
-                      </option>
-                    ))}
-                </select>
-              </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                {t('from_wh_lbl')}
+              </label>
+              <select
+                value={warehouseId}
+                onChange={(e) => setWarehouseId(e.target.value)}
+                className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm bg-white font-semibold"
+              >
+                {state.warehouses
+                  .filter((w) => w.active)
+                  .map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+              </select>
             </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
+            {/* Batch & Size Blocks (supports 1 batch or Mixed Batches in 1 voucher!) */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
                 <label className="text-xs font-bold text-slate-700">{t('sale_size_hint')}</label>
                 <span className="text-xs font-extrabold text-amber-700 mm-num">
                   {t('total')}: {formatNumber(totalFormQty)} {t('pair_unit')}
                 </span>
               </div>
-              <div className="grid grid-cols-5 gap-2">
-                {batchVariants.map((v) => {
-                  const whAvail = state.stockBalances
-                    .filter((b) => b.variantId === v.id && b.warehouseId === warehouseId)
-                    .reduce((s, b) => s + b.qtyOnHand, 0);
-                  return (
-                    <div
-                      key={v.id}
-                      className="bg-slate-50 border border-slate-200 rounded-xl p-2 text-center"
-                    >
-                      <div className="text-xs font-extrabold text-slate-800">Sz {v.sizeLabel}</div>
-                      <div
-                        className={`text-[10px] font-semibold mb-1 mm-num ${
-                          whAvail === 0 ? 'text-rose-500' : 'text-emerald-700'
-                        }`}
+
+              {batchBlocks.map((blk, blkIdx) => {
+                const blkBatch = state.batches.find((b) => b.id === blk.batchId);
+                const blkProductId = blkBatch?.productId || 'prod_vanguard';
+                const blkVariants = state.variants
+                  .filter((v) => v.productId === blkProductId)
+                  .sort((a, b) => a.sortOrder - b.sortOrder);
+                const blkQty = Object.values(blk.sizeQtys).reduce(
+                  (s, v) => s + (Number(v) || 0),
+                  0
+                );
+                const blkCost = getBatchUnitCost(blk.batchId);
+
+                return (
+                  <div
+                    key={blk.key}
+                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <select
+                        value={blk.batchId}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          setBatchBlocks((prev) =>
+                            prev.map((item) =>
+                              item.key === blk.key
+                                ? { ...item, batchId: nextId, sizeQtys: {} }
+                                : item
+                            )
+                          );
+                        }}
+                        className="flex-1 h-10 px-3 rounded-lg border border-slate-300 text-xs sm:text-sm bg-white font-bold text-slate-900"
                       >
-                        {t('remaining_short')} {whAvail}
-                      </div>
-                      <input
-                        type="number"
-                        min={0}
-                        placeholder="0"
-                        value={sizeQtys[v.id] || ''}
-                        onChange={(e) =>
-                          setSizeQtys((prev) => ({ ...prev, [v.id]: e.target.value }))
-                        }
-                        className="w-full h-9 text-center font-bold text-sm rounded-lg border border-slate-300 bg-white mm-num"
-                      />
+                        {arrivedBatches.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.roundLabel} — {b.batchCode}
+                          </option>
+                        ))}
+                      </select>
+
+                      <span className="text-xs font-bold text-slate-600 mm-num shrink-0">
+                        {formatNumber(blkQty)} {t('pair_unit')}
+                        {canViewCostProfit && blkCost > 0 ? ` • ${formatNumber(blkCost)}` : ''}
+                      </span>
+
+                      {batchBlocks.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBatchBlocks((prev) =>
+                              prev.filter((item) => item.key !== blk.key)
+                            )
+                          }
+                          className="px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                        >
+                          {t('remove_batch_btn')}
+                        </button>
+                      )}
                     </div>
-                  );
-                })}
-              </div>
+
+                    <div className="grid grid-cols-5 gap-2">
+                      {blkVariants.map((v) => {
+                        const whAvail = state.stockBalances
+                          .filter((b) => b.variantId === v.id && b.warehouseId === warehouseId)
+                          .reduce((s, b) => s + b.qtyOnHand, 0);
+                        return (
+                          <div
+                            key={`${blk.key}_${v.id}`}
+                            className="bg-white border border-slate-200 rounded-xl p-1.5 text-center"
+                          >
+                            <div className="text-xs font-extrabold text-slate-800">
+                              Sz {v.sizeLabel}
+                            </div>
+                            <div
+                              className={`text-[10px] font-semibold mb-1 mm-num ${
+                                whAvail === 0 ? 'text-rose-500' : 'text-emerald-700'
+                              }`}
+                            >
+                              {t('remaining_short')} {whAvail}
+                            </div>
+                            <input
+                              type="number"
+                              min={0}
+                              placeholder="0"
+                              value={blk.sizeQtys[v.id] || ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setBatchBlocks((prev) =>
+                                  prev.map((item) =>
+                                    item.key === blk.key
+                                      ? {
+                                          ...item,
+                                          sizeQtys: { ...item.sizeQtys, [v.id]: val },
+                                        }
+                                      : item
+                                  )
+                                );
+                              }}
+                              className="w-full h-9 text-center font-bold text-sm rounded-lg border border-slate-300 bg-white mm-num"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {blkIdx === batchBlocks.length - 1 && arrivedBatches.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const used = new Set(batchBlocks.map((b) => b.batchId));
+                          const nextUnused =
+                            arrivedBatches.find((b) => !used.has(b.id))?.id ||
+                            arrivedBatches[0]?.id ||
+                            'bat_7';
+                          setBatchBlocks((prev) => [
+                            ...prev,
+                            {
+                              key: `blk_${Date.now()}`,
+                              batchId: nextUnused,
+                              sizeQtys: {},
+                            },
+                          ]);
+                        }}
+                        className="w-full py-2 rounded-lg border border-dashed border-amber-400 bg-amber-50/70 hover:bg-amber-100/70 text-amber-900 font-bold text-xs cursor-pointer transition"
+                      >
+                        {t('btn_add_batch_line')}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             {docType !== 'sample' && docType !== 'gift' && (
@@ -594,7 +711,12 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
               {canViewCostProfit && (
                 <div className="text-right">
                   <div className="text-xs text-slate-300 mm-num">
-                    {t('unit_cost_lbl')}: {formatMmk(unitCost)}
+                    {t('unit_cost_lbl')}:{' '}
+                    {formatMmk(
+                      totalFormQty > 0
+                        ? Math.round(formTotalCost / totalFormQty)
+                        : getBatchUnitCost(batchBlocks[0]?.batchId || 'bat_8')
+                    )}
                   </div>
                   <div
                     className={`text-base font-extrabold mm-num ${
@@ -741,9 +863,7 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
                 <div>
                   <span className="text-slate-500">{t('voucher_batch_lbl')}:</span>{' '}
                   <span className="font-bold text-slate-900">
-                    {activeVoucherBatch
-                      ? `${activeVoucherBatch.roundLabel} (${activeVoucherBatch.batchCode})`
-                      : activeVoucher.batchId || '-'}
+                    {formatSaleBatches(activeVoucher)}
                   </span>
                 </div>
                 <div className="text-right">
@@ -767,10 +887,20 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
                 <tbody className="divide-y divide-slate-100">
                   {activeVoucher.items.map((it) => {
                     const v = state.variants.find((x) => x.id === it.variantId);
+                    const itBatch = state.batches.find(
+                      (b) => b.id === (it.batchId || activeVoucher.batchId)
+                    );
                     const netQty = it.qty - it.returnedQty;
                     return (
                       <tr key={it.id}>
-                        <td className="py-2 px-2 font-bold">Size {v?.sizeLabel}</td>
+                        <td className="py-2 px-2 font-bold">
+                          Size {v?.sizeLabel}
+                          {activeVoucherHasMixedBatches && itBatch && (
+                            <span className="ml-1.5 text-[10px] font-semibold bg-amber-100 text-amber-900 px-1.5 py-0.5 rounded">
+                              {itBatch.roundLabel}
+                            </span>
+                          )}
+                        </td>
                         <td className="py-2 px-2 text-right mm-num">
                           {netQty}
                           {it.returnedQty > 0 && (

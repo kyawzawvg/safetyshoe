@@ -331,19 +331,18 @@ export function buildSheetSalePayload(
   sale: Sale,
   state: AppStateData
 ): SheetSalePayload {
-  const batch = state.batches.find((b) => b.id === sale.batchId);
+  return buildSheetSalePayloads(sale, state)[0];
+}
+
+// Splits a mixed-batch voucher into 1 Google Sheet payload per distinct batch (same Invoice No!)
+export function buildSheetSalePayloads(
+  sale: Sale,
+  state: AppStateData
+): SheetSalePayload[] {
   const wh = state.warehouses.find((w) => w.id === sale.warehouseId);
   const contact =
     state.contacts.find((c) => c.id === sale.customerId) ||
     state.contacts.find((c) => c.name.toLowerCase() === sale.customerName.toLowerCase());
-
-  const sizes = SIZES.map((sz) => {
-    const matched = sale.items.filter((i) => {
-      const v = state.variants.find((vr) => vr.id === i.variantId);
-      return (v && v.sizeLabel === sz) || i.variantId === `var_vgd_${sz}`;
-    });
-    return matched.reduce((sum, i) => sum + Math.max(0, i.qty - i.returnedQty), 0);
-  });
 
   const typeMap: Record<SaleDocType, 'Sale' | 'Sample' | 'Gift'> = {
     sale: 'Sale',
@@ -359,22 +358,55 @@ export function buildSheetSalePayload(
   if (sale.deliverySite && !sale.notes?.includes(sale.deliverySite)) {
     noteParts.push(`Site: ${sale.deliverySite}`);
   }
+  const baseNote = noteParts.filter(Boolean).join(' | ');
 
-  return {
-    id: sale.id,
-    date: sale.saleDate || '',
-    invoiceNo: sale.invoiceNo || '',
-    batch: batch?.roundLabel || '8th Batch',
-    customerName: sale.customerName,
-    phone: contact?.phone || '',
-    type: typeMap[sale.docType] || 'Sale',
-    warehouse: wh?.name || 'Dagon Sait Kan',
-    sizes,
-    sellRate: sale.unitSellPriceMmk || 0,
-    cashback: sale.cashbackMmk || 0,
-    paid: sale.paidMmk || 0,
-    notes: noteParts.filter(Boolean).join(' | '),
-  };
+  // Group items by batchId
+  const byBatch = new Map<string, SaleItem[]>();
+  for (const item of sale.items) {
+    const bId = item.batchId || sale.batchId || 'bat_8';
+    const arr = byBatch.get(bId) || [];
+    arr.push(item);
+    byBatch.set(bId, arr);
+  }
+  if (byBatch.size === 0) {
+    byBatch.set(sale.batchId || 'bat_8', []);
+  }
+
+  const totalNetQty = sale.items.reduce((sum, i) => sum + Math.max(0, i.qty - i.returnedQty), 0) || 1;
+  const payloads: SheetSalePayload[] = [];
+  let idx = 0;
+
+  for (const [bId, bItems] of byBatch.entries()) {
+    const batch = state.batches.find((b) => b.id === bId);
+    const sizes = SIZES.map((sz) => {
+      const matched = bItems.filter((i) => {
+        const v = state.variants.find((vr) => vr.id === i.variantId);
+        return (v && v.sizeLabel === sz) || i.variantId === `var_vgd_${sz}`;
+      });
+      return matched.reduce((sum, i) => sum + Math.max(0, i.qty - i.returnedQty), 0);
+    });
+    const batchQty = sizes.reduce((a, b) => a + b, 0);
+    const ratio = byBatch.size === 1 ? 1 : batchQty / totalNetQty;
+
+    payloads.push({
+      id: byBatch.size === 1 ? sale.id : `${sale.id}_${bId}`,
+      date: sale.saleDate || '',
+      invoiceNo: sale.invoiceNo || '',
+      batch: batch?.roundLabel || '8th Batch',
+      customerName: sale.customerName,
+      phone: contact?.phone || '',
+      type: typeMap[sale.docType] || 'Sale',
+      warehouse: wh?.name || 'Dagon Sait Kan',
+      sizes,
+      sellRate: sale.unitSellPriceMmk || 0,
+      cashback: Math.round((sale.cashbackMmk || 0) * ratio),
+      paid: Math.round((sale.paidMmk || 0) * ratio),
+      notes: idx === 0 ? baseNote : `Mixed voucher #${sale.invoiceNo}${baseNote ? ' | ' + baseNote : ''}`,
+    });
+    idx++;
+  }
+
+  return payloads;
 }
 
 export function buildSheetCashPayload(tx: CashTransaction): SheetCashPayload {
@@ -564,7 +596,7 @@ export function applySheetSnapshotToState(
     const paidMmk = ss.paid || 0;
     const unpaidMmk = ss.unpaid ?? Math.max(0, totalSaleMmk - paidMmk);
 
-    sheetSales.push({
+    const saleObj: Sale = {
       id: ss.id,
       invoiceNo: ss.invoiceNo || ss.id,
       docType,
@@ -585,7 +617,34 @@ export function applySheetSnapshotToState(
       notes: ss.notes || '',
       createdBy: 'Google Sheet Sync',
       items,
-    });
+    };
+
+    // Merge mixed-batch rows that share the same numeric Invoice No across different batches
+    const mergeTarget =
+      ss.invoiceNo && /^\d+$/.test(ss.invoiceNo)
+        ? sheetSales.find(
+            (ex) =>
+              ex.invoiceNo === ss.invoiceNo &&
+              ex.batchId !== saleObj.batchId &&
+              ex.customerName.toLowerCase() === saleObj.customerName.toLowerCase()
+          )
+        : undefined;
+
+    if (mergeTarget) {
+      mergeTarget.items = [
+        ...mergeTarget.items,
+        ...saleObj.items.map((it) => ({ ...it, saleId: mergeTarget.id })),
+      ];
+      mergeTarget.totalQty += saleObj.totalQty;
+      mergeTarget.totalSaleMmk += saleObj.totalSaleMmk;
+      mergeTarget.totalCostMmk += saleObj.totalCostMmk;
+      mergeTarget.cashbackMmk += saleObj.cashbackMmk;
+      mergeTarget.grossProfitMmk += saleObj.grossProfitMmk;
+      mergeTarget.paidMmk += saleObj.paidMmk;
+      mergeTarget.unpaidMmk += saleObj.unpaidMmk;
+    } else {
+      sheetSales.push(saleObj);
+    }
   }
   // Newest sales at top (reverse sheet order which is chronological)
   sheetSales.reverse();
@@ -800,7 +859,7 @@ export async function pushFullStateToGoogleSheet(
       .filter((s) => s.docType !== 'quotation')
       .slice()
       .reverse()
-      .map((s) => buildSheetSalePayload(s, state));
+      .flatMap((s) => buildSheetSalePayloads(s, state));
     const cashbook = state.cashTransactions
       .slice()
       .reverse()

@@ -36,7 +36,7 @@ import {
   buildSheetBatchPayload,
   buildSheetCashPayload,
   buildSheetCustomerPayload,
-  buildSheetSalePayload,
+  buildSheetSalePayloads,
   buildSheetSettingsOp,
   buildSheetStockRows,
   DEFAULT_GSHEET_SYNC_KEY,
@@ -65,6 +65,10 @@ export interface NewSalePayload {
   batchId: string;
   unitSellPriceMmk: number;
   sizeQtys: Record<string, number>; // variantId -> qty
+  batchAllocations?: Array<{
+    batchId: string;
+    sizeQtys: Record<string, number>;
+  }>;
   cashbackMmk: number;
   paidMmk: number;
   creditDueDate?: string;
@@ -568,16 +572,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const createSale = useCallback(
     (payload: NewSalePayload): Sale => {
-      const batch = state.batches.find((b) => b.id === payload.batchId);
-      const batchSummary = batch
-        ? calculateBatchLandedCost(
-            batch,
-            state.batchCosts,
-            state.batchItems,
-            state.settings.costRoundingMode
-          )
-        : null;
-      const unitCost = batchSummary?.unitLandedCostMmk || 0;
       const effectivePrice =
         payload.docType === 'sample' || payload.docType === 'gift'
           ? 0
@@ -598,24 +592,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? `GIFT-${String(Date.now()).slice(-4)}`
           : String(nextNum);
 
-      const items = Object.entries(payload.sizeQtys)
-        .filter(([, q]) => q > 0)
-        .map(([variantId, qty]) => {
+      const allocations =
+        payload.batchAllocations && payload.batchAllocations.length > 0
+          ? payload.batchAllocations
+          : [{ batchId: payload.batchId, sizeQtys: payload.sizeQtys }];
+
+      const items: Sale['items'] = [];
+      for (const alloc of allocations) {
+        const batch = state.batches.find((b) => b.id === alloc.batchId);
+        const batchSummary = batch
+          ? calculateBatchLandedCost(
+              batch,
+              state.batchCosts,
+              state.batchItems,
+              state.settings.costRoundingMode
+            )
+          : null;
+        const unitCost = batchSummary?.unitLandedCostMmk || 0;
+
+        for (const [variantId, qty] of Object.entries(alloc.sizeQtys)) {
+          if (qty <= 0) continue;
           const lineTotal = qty * effectivePrice;
           const lineCost = qty * unitCost;
-          return {
+          items.push({
             id: generateId('si'),
             saleId,
             variantId,
-            batchId: payload.batchId,
+            batchId: alloc.batchId,
             qty,
             returnedQty: 0,
             sellPriceMmk: effectivePrice,
             unitCostMmk: unitCost,
             lineTotalMmk: lineTotal,
             lineProfitMmk: lineTotal - lineCost,
-          };
-        });
+          });
+        }
+      }
+
+      const primaryBatchId = items[0]?.batchId || payload.batchId;
 
       const totalQty = items.reduce((s, i) => s + i.qty, 0);
       const totalSaleMmk = items.reduce((s, i) => s + i.lineTotalMmk, 0);
@@ -638,7 +652,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         customerId: payload.customerId,
         customerName: payload.customerName,
         warehouseId: payload.warehouseId,
-        batchId: payload.batchId,
+        batchId: primaryBatchId,
         totalQty,
         unitSellPriceMmk: effectivePrice,
         totalSaleMmk,
@@ -663,7 +677,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               category: 'sale_payment',
               amountMmk: paidMmk,
               linkedSaleId: saleId,
-              linkedBatchId: payload.batchId,
+              linkedBatchId: primaryBatchId,
               note: `${payload.customerName} (${totalQty} Pcs) — Inv #${invoiceNo}`,
               extraRef: invoiceNo,
               createdBy: activeUser.name,
@@ -679,7 +693,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               category: 'cashback',
               amountMmk: cashbackMmk,
               linkedSaleId: saleId,
-              linkedBatchId: payload.batchId,
+              linkedBatchId: primaryBatchId,
               note: `Cashback — ${payload.customerName} (#${invoiceNo})`,
               extraRef: invoiceNo,
               createdBy: activeUser.name,
@@ -690,10 +704,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const newMoves: StockMovement[] = [];
       if (payload.docType !== 'quotation') {
         for (const item of items) {
+          const itemBatchId = item.batchId || primaryBatchId;
           computedBalances = adjustBalanceInArray(
             computedBalances,
             item.variantId,
-            payload.batchId,
+            itemBatchId,
             payload.warehouseId,
             -item.qty
           );
@@ -702,7 +717,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             moveDate: newSale.saleDate,
             moveType: 'sale_out',
             variantId: item.variantId,
-            batchId: payload.batchId,
+            batchId: itemBatchId,
             fromWarehouseId: payload.warehouseId,
             qty: item.qty,
             refNo: invoiceNo,
@@ -726,14 +741,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       });
 
-      // Push real sales / samples / gifts immediately to Google Sheet
+      // Push real sales / samples / gifts immediately to Google Sheet (auto-splits mixed batches!)
       if (payload.docType !== 'quotation') {
         const nextStateSnap: AppStateData = {
           ...stateRef.current,
           stockBalances: computedBalances,
         };
         const ops: GoogleSheetOp[] = [
-          { action: 'upsert_sale', data: buildSheetSalePayload(newSale, nextStateSnap) },
+          ...buildSheetSalePayloads(newSale, nextStateSnap).map(
+            (data): GoogleSheetOp => ({ action: 'upsert_sale', data })
+          ),
           { action: 'update_stock', data: buildSheetStockRows(nextStateSnap) },
         ];
         if (cashInEntry) ops.push({ action: 'upsert_cash', data: buildSheetCashPayload(cashInEntry) });
@@ -788,7 +805,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
 
       enqueueGoogleSheetOps([
-        { action: 'upsert_sale', data: buildSheetSalePayload(updatedSale, stateRef.current) },
+        ...buildSheetSalePayloads(updatedSale, stateRef.current).map(
+          (data): GoogleSheetOp => ({ action: 'upsert_sale', data })
+        ),
         { action: 'upsert_cash', data: buildSheetCashPayload(cashEntry) },
       ]);
       showToast(t('toast_pay_recorded'));
@@ -872,7 +891,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const nextSnap: AppStateData = { ...prev, stockBalances: nextBalances };
       enqueueGoogleSheetOps([
-        { action: 'upsert_sale', data: buildSheetSalePayload(updatedSale, nextSnap) },
+        ...buildSheetSalePayloads(updatedSale, nextSnap).map(
+          (data): GoogleSheetOp => ({ action: 'upsert_sale', data })
+        ),
         { action: 'update_stock', data: buildSheetStockRows(nextSnap) },
       ]);
       showToast(t('toast_return_done'));
@@ -930,7 +951,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const nextSnap: AppStateData = { ...prev, stockBalances: nextBalances };
       enqueueGoogleSheetOps([
-        { action: 'upsert_sale', data: buildSheetSalePayload(convertedSale, nextSnap) },
+        ...buildSheetSalePayloads(convertedSale, nextSnap).map(
+          (data): GoogleSheetOp => ({ action: 'upsert_sale', data })
+        ),
         { action: 'update_stock', data: buildSheetStockRows(nextSnap) },
       ]);
       showToast(t('toast_quote_confirmed'));
