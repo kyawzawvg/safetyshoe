@@ -28,6 +28,9 @@ export interface AppSettings {
   quotationTerms?: string;
 }
 
+export type ActivityCategory = 'sales' | 'stock' | 'batch' | 'cash' | 'security' | 'settings';
+export type ActivitySeverity = 'normal' | 'high';
+
 export interface ActivityLog {
   id: string;
   timestamp: string;
@@ -35,6 +38,9 @@ export interface ActivityLog {
   actorRole: StaffRole;
   action: string;
   detail: string;
+  category?: ActivityCategory;
+  refNo?: string;
+  severity?: ActivitySeverity;
 }
 
 export interface StaffUser {

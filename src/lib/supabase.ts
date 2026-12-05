@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { AppLanguage, AppStateData, StaffUser } from '../types';
+import { ActivityCategory, ActivityLog, ActivitySeverity, AppLanguage, AppStateData, StaffRole, StaffUser } from '../types';
 
 export const DEFAULT_SUPABASE_URL =
   (import.meta.env.VITE_SUPABASE_URL as string | undefined) || '';
@@ -116,6 +116,70 @@ export async function deleteRowFromSupabase(
     await client.from(table).delete().eq('id', id);
   } catch {
     // Silent fallback when offline
+  }
+}
+
+/**
+ * Push one or more ActivityLog entries to Supabase activity_logs table (failsafe if table missing)
+ */
+export async function upsertActivityLogsToSupabase(
+  logs: ActivityLog[],
+  url?: string,
+  key?: string
+): Promise<boolean> {
+  const { resolvedUrl, resolvedKey } = resolveSupabaseConfig(url, key);
+  const client = getSupabaseClient(resolvedUrl, resolvedKey);
+  if (!client || logs.length === 0) return false;
+  try {
+    const { error } = await client.from('activity_logs').upsert(
+      logs.map((l) => ({
+        id: l.id,
+        timestamp: l.timestamp,
+        actor_name: l.actorName,
+        actor_role: l.actorRole,
+        action: l.action,
+        category: l.category || 'sales',
+        ref_no: l.refNo || '',
+        detail: l.detail,
+        severity: l.severity || 'normal',
+      }))
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Fetch latest ActivityLog entries from Supabase activity_logs table (returns null gracefully if unavailable/missing)
+ */
+export async function fetchActivityLogsFromSupabase(
+  url?: string,
+  key?: string
+): Promise<ActivityLog[] | null> {
+  const { resolvedUrl, resolvedKey } = resolveSupabaseConfig(url, key);
+  const client = getSupabaseClient(resolvedUrl, resolvedKey);
+  if (!client) return null;
+  try {
+    const { data, error } = await client
+      .from('activity_logs')
+      .select('*')
+      .order('timestamp', { ascending: false })
+      .limit(300);
+    if (error || !data) return null;
+    return data.map((row) => ({
+      id: String(row.id),
+      timestamp: String(row.timestamp),
+      actorName: String(row.actor_name || ''),
+      actorRole: (row.actor_role || 'sales') as StaffRole,
+      action: String(row.action || ''),
+      detail: String(row.detail || ''),
+      category: (row.category || undefined) as ActivityCategory | undefined,
+      refNo: row.ref_no ? String(row.ref_no) : undefined,
+      severity: (row.severity === 'high' ? 'high' : 'normal') as ActivitySeverity,
+    }));
+  } catch {
+    return null;
   }
 }
 
@@ -580,6 +644,16 @@ export async function pullStateFromSupabase(
       itemsBySale.set(row.sale_id, list);
     }
 
+    const cloudLogs = await fetchActivityLogsFromSupabase(resolvedUrl, resolvedKey);
+    const mergedLogsMap = new Map<string, ActivityLog>();
+    for (const l of cloudLogs || []) mergedLogsMap.set(l.id, l);
+    for (const l of fallback.activityLogs || []) {
+      if (!mergedLogsMap.has(l.id)) mergedLogsMap.set(l.id, l);
+    }
+    const mergedActivityLogs = [...mergedLogsMap.values()]
+      .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+      .slice(0, 500);
+
     const pulled: AppStateData = {
       settings: sRow
         ? {
@@ -605,7 +679,7 @@ export async function pullStateFromSupabase(
             quotationTerms: fallback.settings.quotationTerms,
           }
         : { ...fallback.settings, supabaseUrl: resolvedUrl, supabaseAnonKey: resolvedKey },
-      activityLogs: fallback.activityLogs || [],
+      activityLogs: mergedActivityLogs,
       sizeExchanges: fallback.sizeExchanges || [],
       staffUsers: (usersRes.data || []).map((u) => ({
         id: u.id,

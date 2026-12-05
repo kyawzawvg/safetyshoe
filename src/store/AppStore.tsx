@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
 import {
+  ActivityCategory,
   ActivityLog,
+  ActivitySeverity,
   AppLanguage,
   AppSettings,
   AppStateData,
@@ -29,11 +31,13 @@ import {
   DEFAULT_SUPABASE_KEY,
   DEFAULT_SUPABASE_URL,
   deleteRowFromSupabase,
+  fetchActivityLogsFromSupabase,
   fetchStaffUsersFromSupabase,
   getSupabaseClient,
   pullStateFromSupabase,
   pushStateToSupabase,
   testSupabaseConnection,
+  upsertActivityLogsToSupabase,
   upsertStaffUsersToSupabase,
 } from '../lib/supabase';
 import { hashPassword, MICHAEL_DEFAULT_HASH, verifyPassword } from '../lib/auth';
@@ -215,6 +219,7 @@ export interface AppContextValue {
   syncPullFromGoogleSheet: (silent?: boolean) => Promise<{ ok: boolean; message: string }>;
   syncPushToGoogleSheet: () => Promise<{ ok: boolean; message: string }>;
   syncNowGoogleSheet: () => Promise<{ ok: boolean; message: string }>;
+  refreshActivityLogsFromCloud: () => Promise<number>;
   exportJsonBackup: () => void;
   importJsonBackup: (jsonText: string) => { ok: boolean; message: string };
 }
@@ -727,6 +732,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast(lang === 'en' ? 'Logged out' : 'အကောင့်မှ ထွက်ပြီးပါပြီ');
   }, [lang, showToast]);
 
+  const appendActivity = useCallback(
+    (
+      action: string,
+      detail: string,
+      opts?: { category?: ActivityCategory; refNo?: string; severity?: ActivitySeverity }
+    ) => {
+      const entry: ActivityLog = {
+        id: generateId('act'),
+        timestamp: new Date().toISOString(),
+        actorName: activeUser?.name || 'System',
+        actorRole: activeUser?.role || 'owner',
+        action,
+        detail,
+        category: opts?.category,
+        refNo: opts?.refNo,
+        severity: opts?.severity || 'normal',
+      };
+      setState((prev) => ({
+        ...prev,
+        activityLogs: [entry, ...(prev.activityLogs || [])].slice(0, 500),
+      }));
+      const { supabaseUrl, supabaseAnonKey } = stateRef.current.settings;
+      void upsertActivityLogsToSupabase([entry], supabaseUrl, supabaseAnonKey);
+    },
+    [activeUser]
+  );
+
+  const refreshActivityLogsFromCloud = useCallback(async (): Promise<number> => {
+    const { supabaseUrl, supabaseAnonKey } = stateRef.current.settings;
+    const cloudLogs = await fetchActivityLogsFromSupabase(supabaseUrl, supabaseAnonKey);
+    if (!cloudLogs) return 0;
+    const mergedMap = new Map<string, ActivityLog>();
+    for (const l of cloudLogs) mergedMap.set(l.id, l);
+    for (const l of stateRef.current.activityLogs || []) {
+      if (!mergedMap.has(l.id)) mergedMap.set(l.id, l);
+    }
+    const merged = [...mergedMap.values()]
+      .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+      .slice(0, 500);
+    setState((prev) => ({ ...prev, activityLogs: merged }));
+    return cloudLogs.length;
+  }, []);
+
+  useEffect(() => {
+    void refreshActivityLogsFromCloud();
+  }, [refreshActivityLogsFromCloud]);
+
   const createStaffUser = useCallback(
     async (payload: {
       name: string;
@@ -791,6 +843,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const { supabaseUrl, supabaseAnonKey } = stateRef.current.settings;
       const dbRes = await upsertStaffUsersToSupabase([created], supabaseUrl, supabaseAnonKey);
+      appendActivity(
+        'User Created',
+        `${created.name} (Role: ${created.role}, Cost/Profit View: ${created.canViewCostProfit ? 'Yes' : 'No'})`,
+        { category: 'security', refNo: created.name, severity: 'high' }
+      );
       const msg = dbRes.ok
         ? lang === 'en'
           ? `User "${created.name}" created & saved to Database!`
@@ -801,7 +858,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast(msg);
       return { ok: true, message: msg };
     },
-    [activeUser, lang, showToast]
+    [activeUser, lang, showToast, appendActivity]
   );
 
   const resetStaffPassword = useCallback(
@@ -838,6 +895,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const { supabaseUrl, supabaseAnonKey } = stateRef.current.settings;
       const dbRes = await upsertStaffUsersToSupabase([updated], supabaseUrl, supabaseAnonKey);
+      appendActivity('Password Reset', `Reset password for ${updated.name} (${updated.role})`, {
+        category: 'security',
+        refNo: updated.name,
+        severity: 'high',
+      });
       const msg = dbRes.ok
         ? lang === 'en'
           ? `Password reset for "${updated.name}" & saved to Database!`
@@ -848,7 +910,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast(msg);
       return { ok: true, message: msg };
     },
-    [activeUser, lang, showToast]
+    [activeUser, lang, showToast, appendActivity]
   );
 
   const toggleStaffActive = useCallback(
@@ -875,6 +937,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       const { supabaseUrl, supabaseAnonKey } = stateRef.current.settings;
       await upsertStaffUsersToSupabase([updated], supabaseUrl, supabaseAnonKey);
+      appendActivity(
+        active ? 'User Enabled' : 'User Disabled',
+        `${updated.name}: active ${target.active ? 'ON' : 'OFF'} → ${active ? 'ON' : 'OFF'}`,
+        { category: 'security', refNo: updated.name, severity: 'high' }
+      );
       const msg = active
         ? lang === 'en'
           ? `Enabled "${updated.name}"`
@@ -885,25 +952,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast(msg);
       return { ok: true, message: msg };
     },
-    [activeUser, lang, showToast]
-  );
-
-  const appendActivity = useCallback(
-    (action: string, detail: string) => {
-      const entry: ActivityLog = {
-        id: generateId('act'),
-        timestamp: new Date().toISOString(),
-        actorName: activeUser?.name || 'System',
-        actorRole: activeUser?.role || 'owner',
-        action,
-        detail,
-      };
-      setState((prev) => ({
-        ...prev,
-        activityLogs: [entry, ...(prev.activityLogs || [])].slice(0, 200),
-      }));
-    },
-    [activeUser]
+    [activeUser, lang, showToast, appendActivity]
   );
 
   const changeOwnPassword = useCallback(
@@ -939,7 +988,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       const { supabaseUrl, supabaseAnonKey } = stateRef.current.settings;
       await upsertStaffUsersToSupabase([updated], supabaseUrl, supabaseAnonKey);
-      appendActivity('Password Changed', `${updated.name} changed own password`);
+      appendActivity('Password Changed', `${updated.name} changed own password`, {
+        category: 'security',
+        refNo: updated.name,
+        severity: 'high',
+      });
       const msg =
         lang === 'en'
           ? 'Your password has been updated!'
@@ -1031,9 +1084,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           )
         );
       }
+      const changes: string[] = [];
+      if (target.customerName !== updated.customerName) {
+        changes.push(`Customer: ${target.customerName} → ${updated.customerName}`);
+      }
+      if (target.saleDate !== updated.saleDate) {
+        changes.push(`Date: ${target.saleDate} → ${updated.saleDate}`);
+      }
+      if (target.unitSellPriceMmk !== updated.unitSellPriceMmk) {
+        changes.push(
+          `Rate: ${target.unitSellPriceMmk.toLocaleString()} → ${updated.unitSellPriceMmk.toLocaleString()} Ks`
+        );
+      }
+      if (target.totalSaleMmk !== updated.totalSaleMmk) {
+        changes.push(
+          `Total: ${target.totalSaleMmk.toLocaleString()} → ${updated.totalSaleMmk.toLocaleString()} Ks`
+        );
+      }
+      if (target.cashbackMmk !== updated.cashbackMmk) {
+        changes.push(
+          `Cashback: ${target.cashbackMmk.toLocaleString()} → ${updated.cashbackMmk.toLocaleString()} Ks`
+        );
+      }
+      if ((target.creditDueDate || '') !== (updated.creditDueDate || '')) {
+        changes.push(`Due: ${target.creditDueDate || '-'} → ${updated.creditDueDate || '-'}`);
+      }
+      if (target.notes !== updated.notes) {
+        changes.push(`Notes updated`);
+      }
       appendActivity(
         'Sale Edited',
-        `#${updated.invoiceNo} (${updated.customerName}) — ${updated.totalSaleMmk.toLocaleString()} Ks`
+        changes.length > 0
+          ? `${updated.customerName}: ${changes.join(' | ')}`
+          : `${updated.customerName} — ${updated.totalSaleMmk.toLocaleString()} Ks`,
+        { category: 'sales', refNo: `#${updated.invoiceNo}`, severity: 'high' }
       );
       const msg =
         lang === 'en'
@@ -1102,7 +1186,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       appendActivity(
         'Sale Voided',
-        `#${target.invoiceNo} (${target.customerName}, ${target.totalQty} prs) — ${reason || 'Cancelled'}`
+        `${target.customerName} (${target.totalQty} prs, ${target.totalSaleMmk.toLocaleString()} Ks) — ${reason || 'Cancelled'}`,
+        { category: 'sales', refNo: `#${target.invoiceNo}`, severity: 'high' }
       );
       const msg =
         lang === 'en'
@@ -1367,6 +1452,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         enqueueGoogleSheetOps(ops);
       }
 
+      appendActivity(
+        payload.docType === 'quotation'
+          ? 'Quotation Created'
+          : payload.docType === 'sample'
+          ? 'Sample Issued'
+          : payload.docType === 'gift'
+          ? 'Gift Issued'
+          : 'New Sale',
+        `${payload.customerName} (${totalQty} prs, ${totalSaleMmk.toLocaleString()} Ks, Paid: ${paidMmk.toLocaleString()} Ks${unpaidMmk > 0 ? `, Unpaid: ${unpaidMmk.toLocaleString()} Ks` : ''})`,
+        { category: 'sales', refNo: `#${invoiceNo}`, severity: 'normal' }
+      );
+
       showToast(
         payload.docType === 'quotation'
           ? lang === 'en'
@@ -1378,7 +1475,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       return newSale;
     },
-    [state, activeUser, showToast, lang, enqueueGoogleSheetOps]
+    [state, activeUser, showToast, lang, enqueueGoogleSheetOps, appendActivity]
   );
 
   const collectSalePayment = useCallback(
@@ -1419,9 +1516,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ),
         { action: 'upsert_cash', data: buildSheetCashPayload(cashEntry) },
       ]);
+      appendActivity(
+        'Credit Payment Collected',
+        `${target.customerName}: Collected ${applied.toLocaleString()} Ks (Unpaid: ${target.unpaidMmk.toLocaleString()} → ${updatedSale.unpaidMmk.toLocaleString()} Ks)`,
+        { category: 'sales', refNo: `#${target.invoiceNo}`, severity: 'normal' }
+      );
       showToast(t('toast_pay_recorded'));
     },
-    [activeUser, showToast, t, enqueueGoogleSheetOps]
+    [activeUser, showToast, t, enqueueGoogleSheetOps, appendActivity]
   );
 
   const returnSaleItem = useCallback(
@@ -1516,7 +1618,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const retVar = prev.variants.find((v) => v.id === item.variantId);
       appendActivity(
         'Sale Return',
-        `#${sale.invoiceNo} (${sale.customerName}): Returned ${actualRet}x Size ${retVar?.sizeLabel || ''}${note ? ` — ${note}` : ''}`
+        `${sale.customerName}: Returned ${actualRet}x Size ${retVar?.sizeLabel || ''} (Total: ${sale.totalSaleMmk.toLocaleString()} → ${updatedSale.totalSaleMmk.toLocaleString()} Ks)${note ? ` — ${note}` : ''}`,
+        { category: 'sales', refNo: `#${sale.invoiceNo}`, severity: 'high' }
       );
       showToast(t('toast_return_done'));
     },
@@ -1644,7 +1747,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       appendActivity(
         'Size Exchange',
-        `#${sale.invoiceNo} (${sale.customerName}): ${exQty}x Size ${record.fromSize} (${params.condition === 'good' ? '+In' : 'Damaged'}) → Size ${record.toSize} (-Out, ${record.toBatchLabel}) by ${activeUser.name}`
+        `${sale.customerName}: ${exQty}x Size ${record.fromSize} (${params.condition === 'good' ? '+In' : 'Damaged'}) → Size ${record.toSize} (-Out, ${record.fromBatchLabel} → ${record.toBatchLabel}, WH: ${record.warehouseName})${record.note ? ` — ${record.note}` : ''}`,
+        { category: 'sales', refNo: `#${sale.invoiceNo}`, severity: 'high' }
       );
 
       const msg =
@@ -1712,9 +1816,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ),
         { action: 'update_stock', data: buildSheetStockRows(nextSnap) },
       ]);
+      appendActivity(
+        'Quote Converted to Sale',
+        `${quote.customerName} (${quote.totalQty} prs, ${quote.totalSaleMmk.toLocaleString()} Ks)`,
+        { category: 'sales', refNo: `#${quote.invoiceNo}`, severity: 'normal' }
+      );
       showToast(t('toast_quote_confirmed'));
     },
-    [activeUser, showToast, t, enqueueGoogleSheetOps]
+    [activeUser, showToast, t, enqueueGoogleSheetOps, appendActivity]
   );
 
   const createBatch = useCallback(
@@ -1810,6 +1919,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       }
       enqueueGoogleSheetOps(ops);
+      appendActivity(
+        'New Batch Created',
+        `${newBatch.roundLabel} (${totalQty} prs, Status: ${newBatch.status})`,
+        { category: 'batch', refNo: newBatch.batchCode, severity: 'normal' }
+      );
 
       showToast(
         lang === 'en'
@@ -1818,7 +1932,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       return newBatch;
     },
-    [activeUser, showToast, lang, enqueueGoogleSheetOps]
+    [activeUser, showToast, lang, enqueueGoogleSheetOps, appendActivity]
   );
 
   const receiveBatchStock = useCallback(
@@ -1884,9 +1998,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           data: buildSheetStockRows({ ...prev, stockBalances: nextBalances }),
         },
       ]);
+      const recvWh = prev.warehouses.find((w) => w.id === warehouseId);
+      appendActivity(
+        'Batch Stock Received',
+        `${batch.roundLabel}: Status ordered → arrived (${updatedBatch.totalReceivedQty} prs at ${recvWh?.name || warehouseId})`,
+        { category: 'batch', refNo: batch.batchCode, severity: 'normal' }
+      );
       showToast(t('toast_batch_received'));
     },
-    [activeUser, showToast, t, enqueueGoogleSheetOps]
+    [activeUser, showToast, t, enqueueGoogleSheetOps, appendActivity]
   );
 
   const addBatchCost = useCallback(
@@ -1932,9 +2052,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ops.push({ action: 'upsert_cash', data: buildSheetCashPayload(cashEntry) });
       }
       enqueueGoogleSheetOps(ops);
+      appendActivity(
+        'Batch Cost Added',
+        `${targetBatch?.roundLabel || newCost.batchId}: ${newCost.label} — ${newCost.amountMmk.toLocaleString()} Ks`,
+        { category: 'batch', refNo: targetBatch?.batchCode || newCost.batchId, severity: 'normal' }
+      );
       showToast(t('toast_cost_added'));
     },
-    [activeUser, showToast, t, enqueueGoogleSheetOps]
+    [activeUser, showToast, t, enqueueGoogleSheetOps, appendActivity]
   );
 
   const deleteBatchCost = useCallback(
@@ -1964,10 +2089,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             },
           ]);
         }
+        appendActivity(
+          'Batch Cost Deleted',
+          `${targetBatch?.roundLabel || removed.batchId}: Removed ${removed.label} (${removed.amountMmk.toLocaleString()} Ks)`,
+          { category: 'batch', refNo: targetBatch?.batchCode || removed.batchId, severity: 'high' }
+        );
       }
       showToast(t('toast_cost_deleted'));
     },
-    [showToast, t, enqueueGoogleSheetOps]
+    [showToast, t, enqueueGoogleSheetOps, appendActivity]
   );
 
   const transferStock = useCallback(
@@ -2040,6 +2170,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         },
       ]);
 
+      const trVar = prev.variants.find((v) => v.id === params.variantId);
+      const fromWhObj = prev.warehouses.find((w) => w.id === params.fromWarehouseId);
+      const toWhObj = prev.warehouses.find((w) => w.id === params.toWarehouseId);
+      appendActivity(
+        'Stock Transfer',
+        `${params.qty}x Size ${trVar?.sizeLabel || ''}: ${fromWhObj?.name || params.fromWarehouseId} → ${toWhObj?.name || params.toWarehouseId}${params.note ? ` (${params.note})` : ''}`,
+        { category: 'stock', refNo: move.refNo, severity: 'normal' }
+      );
+
       showToast(
         lang === 'en'
           ? `Warehouse transfer (${params.qty} prs) completed`
@@ -2047,7 +2186,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       return { ok: true, message: 'Success' };
     },
-    [activeUser, showToast, lang, t, enqueueGoogleSheetOps]
+    [activeUser, showToast, lang, t, enqueueGoogleSheetOps, appendActivity]
   );
 
   const adjustStockCount = useCallback(
@@ -2130,6 +2269,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       }
       enqueueGoogleSheetOps(ops);
+      const adjVar = prev.variants.find((v) => v.id === params.variantId);
+      const adjWh = prev.warehouses.find((w) => w.id === params.warehouseId);
+      appendActivity(
+        params.reasonType === 'lost' ? 'Stock Lost Recorded' : 'Stock Count Adjusted',
+        `Size ${adjVar?.sizeLabel || ''} (${adjWh?.name || ''}): ${currentQty} → ${params.actualQty} prs${params.note ? ` — ${params.note}` : ''}`,
+        { category: 'stock', refNo: move.refNo, severity: 'high' }
+      );
 
       showToast(
         params.reasonType === 'lost'
@@ -2137,7 +2283,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : t('toast_count_adjusted')
       );
     },
-    [activeUser, showToast, t, enqueueGoogleSheetOps]
+    [activeUser, showToast, t, enqueueGoogleSheetOps, appendActivity]
   );
 
   const addCashTransaction = useCallback(
@@ -2154,15 +2300,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       enqueueGoogleSheetOps([
         { action: 'upsert_cash', data: buildSheetCashPayload(entry) },
       ]);
+      appendActivity(
+        tx.direction === 'in' ? 'Cash In Added' : 'Cash Out Added',
+        `${tx.category}: ${tx.amountMmk.toLocaleString()} Ks — ${tx.note}`,
+        { category: 'cash', refNo: tx.extraRef || entry.txDate, severity: 'normal' }
+      );
       showToast(
         tx.direction === 'in' ? t('toast_cash_in_saved') : t('toast_cash_out_saved')
       );
     },
-    [activeUser, showToast, t, enqueueGoogleSheetOps]
+    [activeUser, showToast, t, enqueueGoogleSheetOps, appendActivity]
   );
 
   const deleteCashTransaction = useCallback(
     (id: string) => {
+      const removedTx = stateRef.current.cashTransactions.find((tItem) => tItem.id === id);
       setState((prev) => ({
         ...prev,
         cashTransactions: prev.cashTransactions.filter((tItem) => tItem.id !== id),
@@ -2175,9 +2327,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           stateRef.current.settings.supabaseAnonKey
         );
       }
+      if (removedTx) {
+        appendActivity(
+          'Cash Entry Deleted',
+          `${removedTx.direction === 'in' ? 'Cash In' : 'Cash Out'}: ${removedTx.amountMmk.toLocaleString()} Ks — ${removedTx.note}`,
+          { category: 'cash', refNo: removedTx.extraRef || removedTx.txDate, severity: 'high' }
+        );
+      }
       showToast(t('toast_cash_deleted'));
     },
-    [showToast, t]
+    [showToast, t, appendActivity]
   );
 
   const addContact = useCallback(
@@ -2214,6 +2373,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         products: [...prev.products, created],
         variants: [...prev.variants, ...newVariants],
       }));
+      appendActivity(
+        'Product Added',
+        `${created.name} (${created.skuCode}, ${created.defaultSellPrice.toLocaleString()} Ks)`,
+        { category: 'settings', refNo: created.skuCode, severity: 'normal' }
+      );
       showToast(
         lang === 'en'
           ? `Product ${created.name} added`
@@ -2221,20 +2385,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       return created;
     },
-    [showToast, lang]
+    [showToast, lang, appendActivity]
   );
 
   const addWarehouse = useCallback(
     (wh: Omit<Warehouse, 'id' | 'active'>) => {
       const created: Warehouse = { ...wh, id: generateId('wh'), active: true };
       setState((prev) => ({ ...prev, warehouses: [...prev.warehouses, created] }));
+      appendActivity('Warehouse Added', `${created.name} (${created.code})`, {
+        category: 'settings',
+        refNo: created.code,
+        severity: 'normal',
+      });
       showToast(
         lang === 'en'
           ? `Warehouse ${created.name} added`
           : `ဂိုဒေါင် ${created.name} ထည့်ပြီးပါပြီ`
       );
     },
-    [showToast, lang]
+    [showToast, lang, appendActivity]
   );
 
   const addRfqProject = useCallback(
@@ -2273,9 +2442,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       const { supabaseUrl, supabaseAnonKey } = stateRef.current.settings;
       void upsertStaffUsersToSupabase([updated], supabaseUrl, supabaseAnonKey);
+      appendActivity(
+        'Permission Updated',
+        `${updated.name}: View Cost/Profit ${target.canViewCostProfit ? 'ON' : 'OFF'} → ${canView ? 'ON' : 'OFF'}`,
+        { category: 'security', refNo: updated.name, severity: 'high' }
+      );
       showToast(t('toast_perm_updated'));
     },
-    [activeUser, showToast, t]
+    [activeUser, showToast, t, appendActivity]
   );
 
   const updateSettings = useCallback(
@@ -2293,10 +2467,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ) {
         enqueueGoogleSheetOps([buildSheetSettingsOp(nextRounding, nextLowStock)]);
       }
+      const trackedChanges: string[] = [];
+      if (patch.costRoundingMode !== undefined && patch.costRoundingMode !== prevSettings.costRoundingMode) {
+        trackedChanges.push(`Rounding: ${prevSettings.costRoundingMode} → ${patch.costRoundingMode}`);
+      }
+      if (patch.lowStockThreshold !== undefined && patch.lowStockThreshold !== prevSettings.lowStockThreshold) {
+        trackedChanges.push(`Low Stock: ${prevSettings.lowStockThreshold} → ${patch.lowStockThreshold}`);
+      }
+      if (patch.companyName !== undefined && patch.companyName !== prevSettings.companyName) {
+        trackedChanges.push(`Company: ${prevSettings.companyName} → ${patch.companyName}`);
+      }
+      if (patch.companyLogoDataUrl !== undefined && patch.companyLogoDataUrl !== prevSettings.companyLogoDataUrl) {
+        trackedChanges.push('Company Logo updated');
+      }
+      if (patch.googleSheetSyncUrl !== undefined && patch.googleSheetSyncUrl !== prevSettings.googleSheetSyncUrl) {
+        trackedChanges.push('Google Sheet Sync URL updated');
+      }
+      if (trackedChanges.length > 0) {
+        appendActivity('Settings Updated', trackedChanges.join(' | '), {
+          category: 'settings',
+          severity: 'normal',
+        });
+      }
       const nextLang = patch.language || lang;
       showToast(translate(nextLang, 'toast_settings_saved'));
     },
-    [showToast, lang, enqueueGoogleSheetOps]
+    [showToast, lang, enqueueGoogleSheetOps, appendActivity]
   );
 
   const resetToExcelStaging = useCallback(() => {
@@ -2496,6 +2692,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncPullFromGoogleSheet,
         syncPushToGoogleSheet,
         syncNowGoogleSheet,
+        refreshActivityLogsFromCloud,
         exportJsonBackup,
         importJsonBackup,
       }}

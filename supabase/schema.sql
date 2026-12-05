@@ -258,6 +258,19 @@ create table if not exists cash_transactions (
   created_at timestamptz not null default now()
 );
 
+-- 12. Activity / Audit Log (Synced across devices for Michael / Owner)
+create table if not exists activity_logs (
+  id text primary key,
+  timestamp timestamptz not null default now(),
+  actor_name text not null,
+  actor_role text not null,
+  action text not null,
+  category text not null default 'sales',
+  ref_no text default '',
+  detail text not null default '',
+  severity text not null default 'normal'
+);
+
 -- Enable Row Level Security (Staging permissive policy; tighten with Supabase Auth for production)
 alter table app_settings enable row level security;
 alter table staff_users enable row level security;
@@ -274,6 +287,7 @@ alter table sales enable row level security;
 alter table sale_items enable row level security;
 alter table rfq_projects enable row level security;
 alter table cash_transactions enable row level security;
+alter table activity_logs enable row level security;
 
 do $$
 declare
@@ -283,7 +297,7 @@ begin
     'app_settings', 'staff_users', 'warehouses', 'contacts', 'products',
     'product_variants', 'batches', 'batch_items', 'batch_costs',
     'stock_balances', 'stock_movements', 'sales', 'sale_items',
-    'rfq_projects', 'cash_transactions'
+    'rfq_projects', 'cash_transactions', 'activity_logs'
   ]
   loop
     execute format('drop policy if exists "Allow staging access %1$s" on %1$s;', tbl);

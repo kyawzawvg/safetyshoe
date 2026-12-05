@@ -29,6 +29,7 @@ import { useAppStore } from '../store/AppStore';
 import { applyCostRounding, formatMmk } from '../lib/calculations';
 import { VANGUARD_MASTER_SHEET_URL } from '../lib/googleSheetsSync';
 import { ROUNDING_LABEL_I18N } from '../i18n/translations';
+import { ActivityLogPanel } from '../components/ActivityLogPanel';
 
 export const SettingsScreen: React.FC = () => {
   const {
@@ -677,37 +678,14 @@ export const SettingsScreen: React.FC = () => {
       </div>
 
       {/* ACTIVITY LOG (RIGHT NEXT TO SYNC) */}
-      <div className="bg-white rounded-2xl border-2 border-indigo-200 p-5 shadow-xs space-y-3">
+      <div className="bg-white rounded-2xl border-2 border-[#8EB6DB] p-5 shadow-xs space-y-3">
         <h2 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-          <History className="w-5 h-5 text-indigo-600 shrink-0" />
+          <History className="w-5 h-5 text-[#1E5AA8] shrink-0" />
           {lang === 'en'
-            ? `Activity Log (${state.activityLogs?.length || 0})`
+            ? `Audit & Activity Log (${state.activityLogs?.length || 0})`
             : `လုပ်ဆောင်ချက် မှတ်တမ်း (${state.activityLogs?.length || 0})`}
         </h2>
-        {!state.activityLogs || state.activityLogs.length === 0 ? (
-          <p className="text-xs text-slate-400 leading-relaxed">
-            {lang === 'en'
-              ? 'No activity recorded yet. Edits, voids, and password changes will appear here.'
-              : 'မှတ်တမ်းမရှိသေးပါ — ဘောက်ချာပြင်/ဖျက်ခြင်းနှင့် Password ပြောင်းလဲမှုများ ဤနေရာတွင် ပေါ်ပါမည်။'}
-          </p>
-        ) : (
-          <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto text-xs pr-1">
-            {state.activityLogs.slice(0, 50).map((log) => (
-              <div key={log.id} className="py-2 flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <span className="font-bold text-slate-900">{log.action}</span>{' '}
-                  <span className="text-slate-600">— {log.detail}</span>
-                  <div className="text-[11px] text-slate-400 mt-0.5">
-                    {log.actorName} ({log.actorRole})
-                  </div>
-                </div>
-                <span className="text-[11px] text-slate-400 shrink-0 mm-num">
-                  {new Date(log.timestamp).toLocaleString()}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
+        <ActivityLogPanel compact />
       </div>
       </div>
 
