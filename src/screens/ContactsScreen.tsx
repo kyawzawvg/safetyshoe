@@ -14,6 +14,7 @@ import { ContactChannel, ContactType, RfqInstallationStatus } from '../types';
 import { useAppStore } from '../store/AppStore';
 import { formatMmk, todayIso } from '../lib/calculations';
 import { RFQ_STATUS_I18N } from '../i18n/translations';
+import { useBackHandler } from '../lib/backNavigation';
 
 const RFQ_STATUS_COLORS: Record<RfqInstallationStatus, string> = {
   quoting: 'bg-slate-200 text-slate-800',
@@ -48,6 +49,9 @@ export const ContactsScreen: React.FC = () => {
   const [rDeadline, setRDeadline] = useState(todayIso());
   const [rScope, setRScope] = useState('');
   const [rAmount, setRAmount] = useState('');
+
+  useBackHandler(contactOpen, () => setContactOpen(false));
+  useBackHandler(rfqOpen, () => setRfqOpen(false));
 
   const filteredContacts = state.contacts.filter((c) => {
     if (!search.trim()) return true;

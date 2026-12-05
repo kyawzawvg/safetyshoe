@@ -26,6 +26,7 @@ import { TranslationKey } from '../i18n/translations';
 import { APK_DOWNLOAD_URL, APP_VERSION, checkForApkUpdate } from '../lib/appVersion';
 import { VanguardShieldIcon } from './VanguardLogo';
 import { ActivityLogPanel } from './ActivityLogPanel';
+import { useBackHandler } from '../lib/backNavigation';
 
 const ACTIVITY_SEEN_KEY = 'vanguard_activity_last_seen_v1';
 
@@ -106,6 +107,9 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
     setActivityOpen(false);
   };
 
+  useBackHandler(moreOpen, () => setMoreOpen(false));
+  useBackHandler(activityOpen, closeActivityModal);
+
   const isNativeApp = Boolean(
     (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } })
       .Capacitor?.isNativePlatform?.()
@@ -136,7 +140,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
   const activeNav = NAV_ITEMS.find((i) => i.id === activeScreen);
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row">
+    <div className="min-h-[100dvh] bg-slate-50 flex flex-col lg:flex-row">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-[#142544] text-slate-100 border-r border-[#233B66] no-print">
         <div className="px-5 py-5 border-b border-[#233B66] flex items-center gap-3">
@@ -242,9 +246,9 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 min-w-0 lg:pl-64 flex flex-col min-h-screen">
+      <div className="flex-1 min-w-0 lg:pl-64 flex flex-col min-h-[100dvh]">
         {/* Top Header */}
-        <header className="sticky top-0 z-30 bg-[#142544] text-white lg:bg-white lg:text-slate-900 border-b border-[#233B66] lg:border-slate-200 px-4 py-3 flex items-center justify-between gap-2.5 no-print">
+        <header className="sticky top-0 z-30 bg-[#142544] text-white lg:bg-white lg:text-slate-900 border-b border-[#233B66] lg:border-slate-200 px-3 sm:px-4 pb-3 pt-safe-header flex items-center justify-between gap-2 sm:gap-2.5 no-print">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="lg:hidden w-8 h-9 flex items-center justify-center shrink-0">
               <VanguardShieldIcon className="w-8 h-9" />
@@ -259,7 +263,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Quick 1-Tap Language Switcher (မြန်မာ / EN) */}
             <button
               onClick={toggleLanguage}
@@ -380,7 +384,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
       </div>
 
       {/* Mobile Bottom Navigation Bar */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] no-print">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] pb-nav-safe no-print">
         <div className="grid grid-cols-5 h-16">
           {mobilePrimary.map((item) => {
             const Icon = item.icon;
@@ -422,7 +426,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
           onClick={() => setMoreOpen(false)}
         >
           <div
-            className="absolute bottom-16 inset-x-0 bg-white rounded-t-2xl p-4 shadow-2xl border-t border-slate-200"
+            className="absolute bottom-nav-offset inset-x-0 bg-white rounded-t-2xl p-4 shadow-2xl border-t border-slate-200"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
@@ -500,7 +504,7 @@ export const AppLayout: React.FC<Props> = ({ activeScreen, onNavigate, children 
 
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-20 lg:bottom-6 right-4 left-4 sm:left-auto z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl border border-amber-500/40 text-sm font-medium flex items-center justify-center sm:justify-start gap-2 no-print">
+        <div className="fixed toast-bottom-safe lg:bottom-6 right-4 left-4 sm:left-auto z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl border border-amber-500/40 text-sm font-medium flex items-center justify-center sm:justify-start gap-2 no-print">
           <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0" />
           <span>{toastMessage}</span>
         </div>

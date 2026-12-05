@@ -28,13 +28,19 @@ export const LoginScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#10203D] flex flex-col items-center justify-center p-4 relative overflow-hidden">
+    <div className="min-h-[100dvh] bg-[#10203D] flex flex-col items-center justify-center p-4 relative overflow-hidden">
       {/* Subtle ambient glow */}
       <div className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-[#1E5AA8]/30 blur-3xl" />
       <div className="pointer-events-none absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-[#8EB6DB]/20 blur-3xl" />
 
       {/* Top right language switcher */}
-      <div className="absolute top-4 right-4">
+      <div
+        className="absolute"
+        style={{
+          top: 'calc(1rem + var(--safe-top))',
+          right: 'calc(1rem + var(--safe-right))',
+        }}
+      >
         <button
           type="button"
           onClick={() => updateSettings({ language: lang === 'my' ? 'en' : 'my' })}

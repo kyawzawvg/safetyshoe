@@ -11,6 +11,7 @@ import { CashCategory, CashDirection } from '../types';
 import { useAppStore } from '../store/AppStore';
 import { calculateCashSummary, formatMmk, todayIso } from '../lib/calculations';
 import { CASH_CATEGORY_LABELS_I18N } from '../i18n/translations';
+import { useBackHandler } from '../lib/backNavigation';
 
 interface Props {
   initialAction?: string;
@@ -30,6 +31,8 @@ export const CashBookScreen: React.FC<Props> = ({ initialAction }) => {
   const [category, setCategory] = useState<CashCategory>('car_gas_worker');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
+
+  useBackHandler(Boolean(modalDir), () => setModalDir(null));
 
   const summary = calculateCashSummary(state.cashTransactions);
 

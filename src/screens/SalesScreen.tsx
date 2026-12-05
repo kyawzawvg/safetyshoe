@@ -21,6 +21,7 @@ import {
   todayIso,
 } from '../lib/calculations';
 import { downloadFormalA4Pdf, openFormalA4Pdf } from '../lib/a4PdfPrint';
+import { useBackHandler } from '../lib/backNavigation';
 
 interface Props {
   initialAction?: string;
@@ -79,6 +80,13 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
   const [exWarehouseId, setExWarehouseId] = useState(state.warehouses[0]?.id || 'wh_dsk');
   const [exCondition, setExCondition] = useState<'good' | 'damaged'>('good');
   const [exDate, setExDate] = useState(todayIso());
+
+  useBackHandler(newSaleOpen, () => setNewSaleOpen(false));
+  useBackHandler(Boolean(paySale), () => setPaySale(null));
+  useBackHandler(Boolean(voucherSale), () => setVoucherSale(null));
+  useBackHandler(Boolean(returnTarget), () => setReturnTarget(null));
+  useBackHandler(Boolean(editingSale), () => setEditingSale(null));
+  useBackHandler(Boolean(voidTarget), () => setVoidTarget(null));
 
   const [docType, setDocType] = useState<SaleDocType>('sale');
   const [saleDate, setSaleDate] = useState(todayIso());

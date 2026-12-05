@@ -19,6 +19,7 @@ import {
   todayIso,
 } from '../lib/calculations';
 import { COST_GROUP_LABELS_I18N, ROUNDING_LABEL_I18N } from '../i18n/translations';
+import { useBackHandler } from '../lib/backNavigation';
 
 interface Props {
   initialAction?: string;
@@ -69,6 +70,10 @@ export const BatchesScreen: React.FC<Props> = ({ initialAction }) => {
   const [nbDate, setNbDate] = useState(todayIso());
   const [nbNotes, setNbNotes] = useState('');
   const [nbSizeQtys, setNbSizeQtys] = useState<Record<string, string>>({});
+
+  useBackHandler(Boolean(costModalBatchId), () => setCostModalBatchId(null));
+  useBackHandler(Boolean(receiveBatchId), () => setReceiveBatchId(null));
+  useBackHandler(newBatchOpen, () => setNewBatchOpen(false));
 
   const computedCostMmk =
     costCurrency === 'MMK'

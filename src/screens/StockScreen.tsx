@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../store/AppStore';
 import { formatNumber } from '../lib/calculations';
+import { useBackHandler } from '../lib/backNavigation';
 
 interface Props {
   initialAction?: string;
@@ -39,6 +40,9 @@ export const StockScreen: React.FC<Props> = ({ initialAction }) => {
   const [adjType, setAdjType] = useState<'count_adjust' | 'lost'>('count_adjust');
   const [adjActualQty, setAdjActualQty] = useState('0');
   const [adjNote, setAdjNote] = useState('');
+
+  useBackHandler(transferOpen, () => setTransferOpen(false));
+  useBackHandler(adjustOpen, () => setAdjustOpen(false));
 
   const activeWarehouses = state.warehouses.filter((w) => w.active);
   const prodVariants = state.variants
