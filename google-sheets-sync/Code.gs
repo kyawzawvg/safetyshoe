@@ -43,7 +43,45 @@ function onOpen() {
     .createMenu('Vanguard Sync')
     .addItem('Set Secret Sync PIN', 'promptSetSyncKey')
     .addItem('Check Sync Status', 'showSyncStatus')
+    .addItem('Refresh Paid Header Colors', 'refreshPaidHeaderColors')
     .addToUi();
+}
+
+function refreshPaidHeaderColors() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var vSh = ss.getSheetByName('VANGUARD');
+  if (!vSh) return 0;
+  var updated = 0;
+  for (var bi = 0; bi < BATCH_BLOCKS.length; bi++) {
+    var blk = BATCH_BLOCKS[bi];
+    var startCol = blk.hasLostCol ? 11 : 10;
+    var numCols = 50 - startCol + 1;
+    var hdrRow = vSh.getRange(blk.headerRow, startCol, 1, numCols).getValues()[0];
+    var paidRow = vSh.getRange(blk.paidRow, startCol, 1, numCols).getValues()[0];
+    var invRow = vSh.getRange(blk.invRow, startCol, 1, numCols).getValues()[0];
+    var noteRow = vSh.getRange(blk.invRow + 1, startCol, 1, numCols).getValues()[0];
+    for (var i = 0; i < numCols; i++) {
+      var col = startCol + i;
+      var hdr = String(hdrRow[i] || '').trim();
+      var inv = String(invRow[i] || '').trim();
+      if (!hdr && !inv) continue;
+      if (/^lost$/i.test(hdr)) continue;
+      if (/^EXCH(\s+(IN|OUT))?:/i.test(hdr) || /^EX-(IN-|OUT-)?/i.test(inv)) continue;
+
+      var paidAmt = num_(paidRow[i]);
+      var noteBelow = col >= 12 ? String(noteRow[i] || '').trim() : '';
+      var hasUnpaidNote = /Unpaid:\s*[1-9][\d,]*/i.test(noteBelow);
+      var isSampleGift = /sample|gift/i.test(hdr);
+      var isPaid = paidAmt > 0 && !hasUnpaidNote && !isSampleGift;
+
+      vSh.getRange(blk.headerRow, col)
+        .setBackground(isPaid ? '#6AA84F' : '#FFFFFF')
+        .setFontColor('#000000')
+        .setFontWeight('bold');
+      updated++;
+    }
+  }
+  return updated;
 }
 
 function promptSetSyncKey() {
@@ -678,8 +716,22 @@ function applySale_(vSh, cSh, s) {
     headerLabel = headerLabel + ' (' + s.phone + ')';
   }
 
-  // Write Header
-  vSh.getRange(blk.headerRow, targetCol).setValue(headerLabel);
+  var totalExpected = 0;
+  for (var qi = 0; qi < 10; qi++) totalExpected += num_(sizes[qi]);
+  var totalSaleAmt = totalExpected * num_(s.sellRate);
+  var paidAmt = s.paid !== undefined ? num_(s.paid) : totalSaleAmt;
+  var unpaidAmt = Math.max(0, totalSaleAmt - paidAmt);
+  var isPaidInFull =
+    totalSaleAmt > 0 &&
+    unpaidAmt <= 0 &&
+    String(s.type || 'Sale').toLowerCase() === 'sale';
+
+  // Write Header (Green #6AA84F when Paid in full, plain White #FFFFFF when Unpaid/Partial/Sample/Gift)
+  vSh.getRange(blk.headerRow, targetCol)
+    .setValue(headerLabel)
+    .setBackground(isPaidInFull ? '#6AA84F' : '#FFFFFF')
+    .setFontColor('#000000')
+    .setFontWeight('bold');
 
   // Write Sizes 36..45 (leave 0 blank for clean Excel look)
   var sizeColVals = [];
@@ -706,11 +758,6 @@ function applySale_(vSh, cSh, s) {
 
   // Store Unpaid/Credit metadata cleanly in row right below Invoice No (col >= L / 12 so col J/K summary stays untouched)
   if (targetCol >= 12) {
-    var totalExpected = 0;
-    for (var qi = 0; qi < 10; qi++) totalExpected += num_(sizes[qi]);
-    var totalSaleAmt = totalExpected * num_(s.sellRate);
-    var paidAmt = s.paid !== undefined ? num_(s.paid) : totalSaleAmt;
-    var unpaidAmt = Math.max(0, totalSaleAmt - paidAmt);
     var notePieces = [];
     if (unpaidAmt > 0) notePieces.push('Unpaid: ' + Math.round(unpaidAmt));
     if (s.creditDueDate && unpaidAmt > 0) notePieces.push('Due: ' + s.creditDueDate);
@@ -736,7 +783,7 @@ function applyVoidSale_(vSh, data) {
     for (var i = 0; i < numCols; i++) {
       if (String(invRow[i] || '').trim() === inv) {
         var col = startCol + i;
-        vSh.getRange(blk.headerRow, col).setValue('');
+        vSh.getRange(blk.headerRow, col).setValue('').setBackground('#FFFFFF');
         vSh.getRange(blk.sizeStart, col, 10, 1).clearContent();
         vSh.getRange(blk.rateRow, col).setValue('');
         vSh.getRange(blk.dateRow, col).setValue('');
