@@ -209,6 +209,10 @@ export interface AppContextValue {
   addRfqProject: (rfq: Omit<RfqProject, 'id'>) => void;
   updateRfqProject: (id: string, patch: Partial<RfqProject>) => void;
   updateStaffPermission: (userId: string, canViewCostProfit: boolean) => void;
+  updateStaffRole: (
+    userId: string,
+    newRole: StaffUser['role']
+  ) => Promise<{ ok: boolean; message: string }>;
   updateSettings: (patch: Partial<AppSettings>) => void;
 
   // Staging, Supabase & Google Sheets 2-Way Sync Actions
@@ -226,6 +230,59 @@ export interface AppContextValue {
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
+
+function normalizeStaffUsers(users: StaffUser[]): {
+  users: StaffUser[];
+  changed: StaffUser[];
+} {
+  const changed: StaffUser[] = [];
+  const next = users.map((u) => {
+    let updated = u;
+    let dirty = false;
+
+    if (u.id === 'usr_owner') {
+      const isLegacyName = /kyaw linn latt/i.test(u.name || '');
+      const isLegacyPin = u.pinCode === '1234' || !u.pinCode;
+      if (isLegacyName || isLegacyPin || u.role !== 'owner' || !u.canViewCostProfit || !u.active) {
+        updated = {
+          ...updated,
+          name: isLegacyName ? 'Michael' : updated.name,
+          pinCode: isLegacyPin ? MICHAEL_DEFAULT_HASH : updated.pinCode,
+          role: 'owner',
+          canViewCostProfit: true,
+          active: true,
+        };
+        dirty = true;
+      }
+    }
+
+    if (/^fan\s*fan$/i.test((updated.name || '').trim())) {
+      if (updated.role !== 'owner' || !updated.canViewCostProfit) {
+        updated = {
+          ...updated,
+          role: 'owner',
+          canViewCostProfit: true,
+        };
+        dirty = true;
+      }
+    }
+
+    if (updated.role === 'owner' && !updated.canViewCostProfit) {
+      updated = {
+        ...updated,
+        canViewCostProfit: true,
+      };
+      dirty = true;
+    }
+
+    if (dirty) {
+      changed.push(updated);
+    }
+    return updated;
+  });
+
+  return { users: next, changed };
+}
 
 function loadInitialState(): AppStateData {
   try {
@@ -258,23 +315,9 @@ function loadInitialState(): AppStateData {
         if (parsed.settings.googleSheetAutoSync === undefined) {
           parsed.settings.googleSheetAutoSync = true;
         }
-        // Auto-migrate legacy owner name/default PIN -> Michael with hashed password
+        // Normalize legacy owner row & ensure Owner accounts (Michael, fanfan) have full privileges
         if (Array.isArray(parsed.staffUsers)) {
-          parsed.staffUsers = parsed.staffUsers.map((u) => {
-            if (u.id === 'usr_owner') {
-              const isLegacyName = /kyaw linn latt/i.test(u.name || '');
-              const isLegacyPin = u.pinCode === '1234' || !u.pinCode;
-              return {
-                ...u,
-                name: isLegacyName ? 'Michael' : u.name,
-                pinCode: isLegacyPin ? MICHAEL_DEFAULT_HASH : u.pinCode,
-                role: 'owner',
-                canViewCostProfit: true,
-                active: true,
-              };
-            }
-            return u;
-          });
+          parsed.staffUsers = normalizeStaffUsers(parsed.staffUsers).users;
         }
         return parsed;
       }
@@ -584,7 +627,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const activeUser =
     state.staffUsers.find((u) => u.id === activeUserId) || state.staffUsers[0];
   const isOwnerAdmin = activeUser?.role === 'owner';
-  const canViewCostProfit = Boolean(activeUser?.canViewCostProfit);
+  const canViewCostProfit = Boolean(activeUser?.canViewCostProfit || isOwnerAdmin);
 
   // Sync staff_users with Supabase Database on startup (so users & passwords stay live across devices!)
   useEffect(() => {
@@ -603,24 +646,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           supabaseAnonKey
         );
       } else if (res.users && res.users.length > 0) {
-        // Auto-migrate legacy owner row in DB if still named Ko Kyaw Linn Latt / pin 1234
-        let migratedOwner: StaffUser | null = null;
-        const cleaned = res.users.map((u) => {
-          if (u.id === 'usr_owner' && (/kyaw linn latt/i.test(u.name) || u.pinCode === '1234')) {
-            migratedOwner = {
-              ...u,
-              name: /kyaw linn latt/i.test(u.name) ? 'Michael' : u.name,
-              pinCode: u.pinCode === '1234' ? MICHAEL_DEFAULT_HASH : u.pinCode,
-              role: 'owner',
-              canViewCostProfit: true,
-              active: true,
-            };
-            return migratedOwner;
-          }
-          return u;
-        });
-        if (migratedOwner) {
-          await upsertStaffUsersToSupabase([migratedOwner], supabaseUrl, supabaseAnonKey);
+        const { users: cleaned, changed } = normalizeStaffUsers(res.users);
+        if (changed.length > 0) {
+          await upsertStaffUsersToSupabase(changed, supabaseUrl, supabaseAnonKey);
         }
         setState((prev) => ({ ...prev, staffUsers: cleaned }));
       }
@@ -656,23 +684,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (getSupabaseClient(supabaseUrl, supabaseAnonKey)) {
         const dbRes = await fetchStaffUsersFromSupabase(supabaseUrl, supabaseAnonKey);
         if (dbRes.ok && dbRes.users && dbRes.users.length > 0) {
-          let migratedOwner: StaffUser | null = null;
-          userList = dbRes.users.map((u) => {
-            if (u.id === 'usr_owner' && (/kyaw linn latt/i.test(u.name) || u.pinCode === '1234')) {
-              migratedOwner = {
-                ...u,
-                name: /kyaw linn latt/i.test(u.name) ? 'Michael' : u.name,
-                pinCode: u.pinCode === '1234' ? MICHAEL_DEFAULT_HASH : u.pinCode,
-                role: 'owner',
-                canViewCostProfit: true,
-                active: true,
-              };
-              return migratedOwner;
-            }
-            return u;
-          });
-          if (migratedOwner) {
-            await upsertStaffUsersToSupabase([migratedOwner], supabaseUrl, supabaseAnonKey);
+          const { users: normalized, changed } = normalizeStaffUsers(dbRes.users);
+          userList = normalized;
+          if (changed.length > 0) {
+            await upsertStaffUsersToSupabase(changed, supabaseUrl, supabaseAnonKey);
           }
           setState((prev) => ({ ...prev, staffUsers: userList }));
         } else if (dbRes.ok && dbRes.empty) {
@@ -835,9 +850,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: generateId('usr'),
         name: cleanName,
         phone: payload.phone.trim(),
-        role: payload.role === 'owner' ? 'manager' : payload.role,
+        role: payload.role,
         pinCode: hashed,
-        canViewCostProfit: payload.canViewCostProfit,
+        canViewCostProfit: payload.role === 'owner' ? true : payload.canViewCostProfit,
         active: true,
       };
 
@@ -923,13 +938,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (activeUser?.role !== 'owner') {
         return { ok: false, message: 'Owner only' };
       }
-      if (userId === 'usr_owner') {
+      if (userId === 'usr_owner' || userId === activeUser.id) {
         return {
           ok: false,
           message:
             lang === 'en'
-              ? 'Cannot disable the Owner account.'
-              : 'Owner (Michael) အကောင့်ကို ပိတ်၍မရပါ။',
+              ? 'Cannot disable this Owner account.'
+              : 'ဤ Owner အကောင့်ကို ပိတ်၍မရပါ။',
         };
       }
       const target = stateRef.current.staffUsers.find((u) => u.id === userId);
@@ -2470,6 +2485,74 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [activeUser, showToast, t, appendActivity]
   );
 
+  const updateStaffRole = useCallback(
+    async (
+      userId: string,
+      newRole: StaffUser['role']
+    ): Promise<{ ok: boolean; message: string }> => {
+      if (activeUser?.role !== 'owner') {
+        return {
+          ok: false,
+          message:
+            lang === 'en'
+              ? 'Only an Owner account can change user roles.'
+              : 'Role ပြောင်းလဲခြင်းကို Owner အကောင့်မှသာ ပြုလုပ်နိုင်ပါသည်။',
+        };
+      }
+      if (userId === 'usr_owner' && newRole !== 'owner') {
+        return {
+          ok: false,
+          message:
+            lang === 'en'
+              ? 'Cannot change the primary Owner role.'
+              : 'ပင်မ Owner Role ကို ပြောင်း၍မရပါ။',
+        };
+      }
+      if (userId === activeUser.id && newRole !== 'owner') {
+        return {
+          ok: false,
+          message:
+            lang === 'en'
+              ? 'Cannot demote your own active Owner account.'
+              : 'လက်ရှိဝင်ထားသော Owner အကောင့်ကို Role လျှော့ချ၍မရပါ။',
+        };
+      }
+      const target = stateRef.current.staffUsers.find((u) => u.id === userId);
+      if (!target) return { ok: false, message: 'User not found' };
+      if (target.role === newRole) {
+        return { ok: true, message: '' };
+      }
+
+      const updated: StaffUser = {
+        ...target,
+        role: newRole,
+        canViewCostProfit: newRole === 'owner' ? true : target.canViewCostProfit,
+      };
+      setState((prev) => ({
+        ...prev,
+        staffUsers: prev.staffUsers.map((u) => (u.id === userId ? updated : u)),
+      }));
+
+      const { supabaseUrl, supabaseAnonKey } = stateRef.current.settings;
+      const dbRes = await upsertStaffUsersToSupabase([updated], supabaseUrl, supabaseAnonKey);
+      appendActivity(
+        'User Role Changed',
+        `${updated.name}: ${target.role.toUpperCase()} → ${newRole.toUpperCase()}`,
+        { category: 'security', refNo: updated.name, severity: 'high' }
+      );
+      const msg = dbRes.ok
+        ? lang === 'en'
+          ? `Updated "${updated.name}" role to ${newRole.toUpperCase()}!`
+          : `"${updated.name}" ၏ Role ကို ${newRole.toUpperCase()} သို့ ပြောင်းလဲပြီးပါပြီ!`
+        : lang === 'en'
+        ? `Updated "${updated.name}" role locally (${dbRes.error || 'offline'})`
+        : `"${updated.name}" ၏ Role ကို ပြောင်းလဲပြီးပါပြီ (Local)`;
+      showToast(msg);
+      return { ok: true, message: msg };
+    },
+    [activeUser, lang, showToast, appendActivity]
+  );
+
   const updateSettings = useCallback(
     (patch: Partial<AppSettings>) => {
       const prevSettings = stateRef.current.settings;
@@ -2713,6 +2796,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addRfqProject,
         updateRfqProject,
         updateStaffPermission,
+        updateStaffRole,
         updateSettings,
         resetToExcelStaging,
         testCloudConnection,

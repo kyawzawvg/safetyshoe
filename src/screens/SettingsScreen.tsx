@@ -43,6 +43,7 @@ export const SettingsScreen: React.FC = () => {
     gsheetPendingCount,
     updateSettings,
     updateStaffPermission,
+    updateStaffRole,
     createStaffUser,
     resetStaffPassword,
     toggleStaffActive,
@@ -855,11 +856,12 @@ export const SettingsScreen: React.FC = () => {
                   onChange={(e) => {
                     const r = e.target.value as StaffRole;
                     setNewUserRole(r);
-                    if (r === 'manager') setNewUserCanCost(true);
+                    if (r === 'owner' || r === 'manager') setNewUserCanCost(true);
                     else setNewUserCanCost(false);
                   }}
                   className="h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold"
                 >
+                  <option value="owner">Owner (Full Access)</option>
                   <option value="manager">Manager</option>
                   <option value="sales">Sales</option>
                   <option value="warehouse">Warehouse</option>
@@ -878,7 +880,8 @@ export const SettingsScreen: React.FC = () => {
                 <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={newUserCanCost}
+                    checked={newUserRole === 'owner' ? true : newUserCanCost}
+                    disabled={newUserRole === 'owner'}
                     onChange={(e) => setNewUserCanCost(e.target.checked)}
                     className="w-4 h-4 accent-amber-500"
                   />
@@ -926,6 +929,11 @@ export const SettingsScreen: React.FC = () => {
                       <div>
                         <div className="font-bold text-sm text-slate-900 flex items-center gap-2 flex-wrap">
                           {u.name}
+                          {u.role === 'owner' && (
+                            <span className="text-[11px] bg-amber-500 text-slate-950 px-2 py-0.5 rounded-full font-extrabold">
+                              OWNER
+                            </span>
+                          )}
                           {isCurrent && (
                             <span className="text-[11px] bg-slate-900 text-amber-400 px-2 py-0.5 rounded-full">
                               {t('current_user_badge')}
@@ -943,6 +951,27 @@ export const SettingsScreen: React.FC = () => {
                       </div>
 
                       <div className="flex items-center gap-2 flex-wrap">
+                        <select
+                          aria-label={`Role for ${u.name}`}
+                          value={u.role}
+                          disabled={userBusy || u.id === 'usr_owner' || u.id === activeUser.id}
+                          onChange={async (e) => {
+                            const nextRole = e.target.value as StaffRole;
+                            setUserBusy(true);
+                            const res = await updateStaffRole(u.id, nextRole);
+                            if (res.message) {
+                              setUserMsg({ ok: res.ok, text: res.message });
+                            }
+                            setUserBusy(false);
+                          }}
+                          className="h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-800 disabled:opacity-60 cursor-pointer"
+                        >
+                          <option value="owner">Owner</option>
+                          <option value="manager">Manager</option>
+                          <option value="sales">Sales</option>
+                          <option value="warehouse">Warehouse</option>
+                        </select>
+
                         <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 cursor-pointer">
                           <input
                             type="checkbox"
@@ -965,7 +994,7 @@ export const SettingsScreen: React.FC = () => {
                           <KeyRound className="w-3.5 h-3.5" /> {t('btn_reset_pass')}
                         </button>
 
-                        {u.role !== 'owner' && (
+                        {u.id !== 'usr_owner' && u.id !== activeUser.id && (
                           <button
                             type="button"
                             onClick={() => void toggleStaffActive(u.id, !u.active)}
