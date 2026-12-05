@@ -189,6 +189,12 @@ function buildFormalA4Document(
     ? '#B91C1C'
     : '#15803D';
 
+  const statusBg = isQuote
+    ? '#F5F3FF'
+    : sale.unpaidMmk > 0
+    ? '#FEF2F2'
+    : '#F0FDF4';
+
   const pageStyles = `
     @page { size: A4 portrait; margin: 14mm; }
     * { box-sizing: border-box; }
@@ -217,8 +223,19 @@ function buildFormalA4Document(
     .doc-title { font-size: 22px; font-weight: 900; color: #1E5AA8; letter-spacing: 1px; margin: 0; }
     .doc-sub { font-size: 12px; color: #55689F; font-weight: 700; margin-top: 2px; }
     .doc-badge {
-      display: inline-block; margin-top: 8px; padding: 3px 10px; border-radius: 999px;
-      font-size: 10px; font-weight: 800; border: 1.5px solid ${statusColor}; color: ${statusColor};
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 8px;
+      padding: 5px 14px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 800;
+      line-height: 1.1;
+      letter-spacing: 0.6px;
+      border: 1.5px solid ${statusColor};
+      color: ${statusColor};
+      background: ${statusBg};
     }
     .meta-grid {
       display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; margin-bottom: 18px;
@@ -520,6 +537,73 @@ export function openFormalA4Pdf(
   return true;
 }
 
+async function renderPageViaForeignObject(
+  pageEl: HTMLElement,
+  captureStyles: string,
+  scale: number
+): Promise<HTMLCanvasElement | null> {
+  try {
+    const pageW = Math.max(794, pageEl.scrollWidth);
+    const pageH = Math.max(1123, pageEl.scrollHeight);
+    const renderW = Math.round(pageW * scale);
+    const renderH = Math.round(pageH * scale);
+    const serializedPage = new XMLSerializer().serializeToString(pageEl);
+
+    const svgXml = `<svg xmlns="http://www.w3.org/2000/svg" width="${renderW}" height="${renderH}" viewBox="0 0 ${pageW} ${pageH}">
+      <foreignObject x="0" y="0" width="${pageW}" height="${pageH}">
+        <div xmlns="http://www.w3.org/1999/xhtml" style="width:${pageW}px;height:${pageH}px;margin:0;padding:0;background:#FFFFFF;">
+          <style><![CDATA[${captureStyles}]]></style>
+          ${serializedPage}
+        </div>
+      </foreignObject>
+    </svg>`;
+
+    const svgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgXml)}`;
+    const img = new Image();
+    img.decoding = 'sync';
+
+    const loaded = await new Promise<boolean>((resolve) => {
+      const timer = window.setTimeout(() => resolve(false), 5000);
+      img.onload = () => {
+        window.clearTimeout(timer);
+        resolve(true);
+      };
+      img.onerror = () => {
+        window.clearTimeout(timer);
+        resolve(false);
+      };
+      img.src = svgUrl;
+    });
+
+    if (!loaded) {
+      return null;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = renderW;
+    canvas.height = renderH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return null;
+    }
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, renderW, renderH);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, renderW, renderH);
+
+    // Guard against tainted or blank renders
+    const checkUrl = canvas.toDataURL('image/png');
+    if (!checkUrl || checkUrl.length <= 18000) {
+      return null;
+    }
+    return canvas;
+  } catch {
+    return null;
+  }
+}
+
 export async function downloadFormalA4Pdf(
   sale: Sale,
   state: AppStateData,
@@ -539,24 +623,23 @@ export async function downloadFormalA4Pdf(
   document.body.appendChild(iframe);
 
   try {
-    const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
-      import('html2canvas'),
-      import('jspdf'),
-    ]);
+    const { jsPDF } = await import('jspdf');
 
     const iframeDoc = iframe.contentDocument || iframe.contentWindow?.document;
     if (!iframeDoc) {
       return null;
     }
 
+    const captureStyles = `${pageStyles}
+    body { margin: 0; padding: 0; background: #FFFFFF; }
+    .page { width: 794px; min-height: 1123px; margin: 0; box-shadow: none; }`;
+
     const standaloneHtml = `<!doctype html>
 <html lang="${lang}">
 <head>
   <meta charset="utf-8" />
   <style>
-    ${pageStyles}
-    body { margin: 0; padding: 0; background: #FFFFFF; }
-    .page { width: 794px; min-height: 1123px; margin: 0; box-shadow: none; }
+    ${captureStyles}
   </style>
 </head>
 <body>${pageHtml}</body>
@@ -613,16 +696,26 @@ export async function downloadFormalA4Pdf(
 
     iframe.style.height = `${Math.max(1123, pageEl.scrollHeight + 20)}px`;
 
-    const canvas = await html2canvas(pageEl, {
-      scale: 2,
-      useCORS: true,
-      allowTaint: true,
-      backgroundColor: '#ffffff',
-      width: pageEl.scrollWidth,
-      height: pageEl.scrollHeight,
-      windowWidth: pageEl.scrollWidth,
-      windowHeight: pageEl.scrollHeight,
-    });
+    const scale = pageEl.scrollHeight > 1450 ? 3 : 4;
+    let canvas = await renderPageViaForeignObject(pageEl, captureStyles, scale);
+
+    if (!canvas) {
+      const fixStyle = iframeDoc.createElement('style');
+      fixStyle.textContent = '.doc-badge { padding: 2px 14px 8px 14px !important; }';
+      iframeDoc.head.appendChild(fixStyle);
+
+      const { default: html2canvas } = await import('html2canvas');
+      canvas = await html2canvas(pageEl, {
+        scale,
+        useCORS: true,
+        allowTaint: true,
+        backgroundColor: '#ffffff',
+        width: pageEl.scrollWidth,
+        height: pageEl.scrollHeight,
+        windowWidth: pageEl.scrollWidth,
+        windowHeight: pageEl.scrollHeight,
+      });
+    }
 
     const pdf = new jsPDF({
       orientation: 'portrait',
@@ -638,16 +731,16 @@ export async function downloadFormalA4Pdf(
 
     if (imgHeightMm <= pageHeightMm + 2) {
       const fitHeight = Math.min(imgHeightMm, pageHeightMm);
-      pdf.addImage(imgData, 'PNG', 0, 0, imgWidthMm, fitHeight, undefined, 'FAST');
+      pdf.addImage(imgData, 'PNG', 0, 0, imgWidthMm, fitHeight);
     } else {
       let heightLeft = imgHeightMm;
       let position = 0;
-      pdf.addImage(imgData, 'PNG', 0, position, imgWidthMm, imgHeightMm, undefined, 'FAST');
+      pdf.addImage(imgData, 'PNG', 0, position, imgWidthMm, imgHeightMm);
       heightLeft -= pageHeightMm;
       while (heightLeft > 1) {
         position = heightLeft - imgHeightMm;
         pdf.addPage();
-        pdf.addImage(imgData, 'PNG', 0, position, imgWidthMm, imgHeightMm, undefined, 'FAST');
+        pdf.addImage(imgData, 'PNG', 0, position, imgWidthMm, imgHeightMm);
         heightLeft -= pageHeightMm;
       }
     }
