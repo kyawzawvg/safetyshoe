@@ -12,6 +12,7 @@ import {
   Sale,
   SaleDocType,
   SaleItem,
+  SizeExchangeRecord,
   StockBalance,
 } from '../types';
 
@@ -99,6 +100,22 @@ export interface SheetCustomerPayload {
   notes: string;
 }
 
+export interface SheetExchangePayload {
+  id: string;
+  date: string;
+  invoiceNo: string;
+  customerName: string;
+  fromSize: string;
+  fromBatch: string;
+  toSize: string;
+  toBatch: string;
+  warehouse: string;
+  qty: number;
+  condition: 'good' | 'damaged';
+  handledBy: string;
+  note: string;
+}
+
 export interface GoogleSheetSnapshot {
   ok: boolean;
   error?: string;
@@ -112,12 +129,14 @@ export interface GoogleSheetSnapshot {
   customers: SheetCustomerPayload[];
   sales: SheetSalePayload[];
   cashbook: SheetCashPayload[];
+  exchanges?: SheetExchangePayload[];
 }
 
 export type GoogleSheetOp =
   | { action: 'update_settings'; data: { roundingMode: string; lowStockThreshold: number } }
   | { action: 'update_stock'; data: SheetStockRow[] }
   | { action: 'upsert_batch'; data: SheetBatchPayload }
+  | { action: 'upsert_exchange'; data: SheetExchangePayload }
   | { action: 'upsert_sale'; data: SheetSalePayload }
   | { action: 'void_sale'; data: { invoiceNo: string } }
   | { action: 'upsert_cash'; data: SheetCashPayload }
@@ -703,6 +722,80 @@ export function applySheetSnapshotToState(
     syncWhSize(ahloneWh, String(row.size), Number(row.ahlone) || 0);
   }
 
+  // Merge Exchange Log from Google Sheet (original VANGUARD columns stay untouched)
+  const pulledExchanges: SizeExchangeRecord[] = (snap.exchanges || []).map((ex) => {
+    const matchedSale = nextSales.find(
+      (s) => s.invoiceNo.toLowerCase() === String(ex.invoiceNo || '').toLowerCase()
+    );
+    const fromB =
+      batchByRound.get(String(ex.fromBatch || '').toLowerCase()) ||
+      nextBatches.find((b) => b.roundLabel.toLowerCase() === String(ex.fromBatch || '').toLowerCase());
+    const toB =
+      batchByRound.get(String(ex.toBatch || ex.fromBatch || '').toLowerCase()) ||
+      nextBatches.find(
+        (b) => b.roundLabel.toLowerCase() === String(ex.toBatch || ex.fromBatch || '').toLowerCase()
+      );
+    const whObj =
+      prev.warehouses.find((w) => w.name.toLowerCase() === String(ex.warehouse || '').toLowerCase()) ||
+      prev.warehouses[0];
+    return {
+      id: ex.id,
+      saleId: matchedSale?.id || `sale_inv_${ex.invoiceNo}`,
+      invoiceNo: ex.invoiceNo,
+      customerName: ex.customerName || matchedSale?.customerName || '',
+      exchangeDate: ex.date || new Date().toISOString().slice(0, 10),
+      fromVariantId: `var_vg_${ex.fromSize}`,
+      fromSize: String(ex.fromSize),
+      fromBatchId: fromB?.id || 'bat_8',
+      fromBatchLabel: fromB?.roundLabel || ex.fromBatch || '7th Batch',
+      toVariantId: `var_vg_${ex.toSize}`,
+      toSize: String(ex.toSize),
+      toBatchId: toB?.id || fromB?.id || 'bat_8',
+      toBatchLabel: toB?.roundLabel || ex.toBatch || ex.fromBatch || '7th Batch',
+      warehouseId: whObj?.id || dagonWh,
+      warehouseName: whObj?.name || ex.warehouse || 'Dagon Sait Kan',
+      qty: Math.max(1, Number(ex.qty) || 1),
+      condition: ex.condition === 'damaged' ? 'damaged' : 'good',
+      handledBy: ex.handledBy || 'Staff',
+      note: ex.note || '',
+    };
+  });
+
+  // Apply net In/Out stock deltas from Exchange Log on top of VANGUARD stock snapshot
+  const adjustPullBalance = (whId: string, varId: string, batchId: string, delta: number) => {
+    if (delta === 0) return;
+    const idx = nextBalances.findIndex(
+      (b) => b.warehouseId === whId && b.variantId === varId && b.batchId === batchId
+    );
+    if (idx >= 0) {
+      nextBalances[idx] = { ...nextBalances[idx], qtyOnHand: Math.max(0, nextBalances[idx].qtyOnHand + delta) };
+    } else if (delta > 0) {
+      nextBalances.push({
+        id: `sb_${whId}_${varId}_${batchId}`,
+        variantId: varId,
+        batchId,
+        warehouseId: whId,
+        qtyOnHand: delta,
+      });
+    } else {
+      const altIdx = nextBalances.findIndex(
+        (b) => b.warehouseId === whId && b.variantId === varId && b.qtyOnHand > 0
+      );
+      if (altIdx >= 0) {
+        nextBalances[altIdx] = {
+          ...nextBalances[altIdx],
+          qtyOnHand: Math.max(0, nextBalances[altIdx].qtyOnHand + delta),
+        };
+      }
+    }
+  };
+  for (const ex of pulledExchanges) {
+    if (ex.condition === 'good') {
+      adjustPullBalance(ex.warehouseId, ex.fromVariantId, ex.fromBatchId, ex.qty);
+    }
+    adjustPullBalance(ex.warehouseId, ex.toVariantId, ex.toBatchId, -ex.qty);
+  }
+
   return {
     ...prev,
     settings: nextSettings,
@@ -711,6 +804,7 @@ export function applySheetSnapshotToState(
     batchCosts: nextBatchCosts.length > 0 ? nextBatchCosts : prev.batchCosts,
     contacts: nextContacts.length > 0 ? nextContacts : prev.contacts,
     sales: nextSales,
+    sizeExchanges: pulledExchanges.length > 0 ? pulledExchanges : prev.sizeExchanges || [],
     cashTransactions: nextCash.length > 0 ? nextCash : prev.cashTransactions,
     stockBalances: nextBalances,
   };
@@ -837,6 +931,24 @@ export async function pushOpsToGoogleSheet(
   }
 }
 
+export function buildSheetExchangePayload(ex: SizeExchangeRecord): SheetExchangePayload {
+  return {
+    id: ex.id,
+    date: ex.exchangeDate,
+    invoiceNo: ex.invoiceNo,
+    customerName: ex.customerName,
+    fromSize: ex.fromSize,
+    fromBatch: ex.fromBatchLabel,
+    toSize: ex.toSize,
+    toBatch: ex.toBatchLabel,
+    warehouse: ex.warehouseName,
+    qty: ex.qty,
+    condition: ex.condition,
+    handledBy: ex.handledBy,
+    note: ex.note,
+  };
+}
+
 export async function pushFullStateToGoogleSheet(
   url: string,
   key: string,
@@ -885,6 +997,7 @@ export async function pushFullStateToGoogleSheet(
         customers,
         sales,
         cashbook,
+        exchanges: (state.sizeExchanges || []).map(buildSheetExchangePayload),
       }),
     });
     if (!res.ok) {

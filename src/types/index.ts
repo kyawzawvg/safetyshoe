@@ -273,6 +273,28 @@ export interface CashTransaction {
   createdBy: string;
 }
 
+export interface SizeExchangeRecord {
+  id: string;
+  saleId: string;
+  invoiceNo: string;
+  customerName: string;
+  exchangeDate: string;
+  fromVariantId: string;
+  fromSize: string;
+  fromBatchId: string;
+  fromBatchLabel: string;
+  toVariantId: string;
+  toSize: string;
+  toBatchId: string;
+  toBatchLabel: string;
+  warehouseId: string;
+  warehouseName: string;
+  qty: number;
+  condition: 'good' | 'damaged';
+  handledBy: string;
+  note: string;
+}
+
 export interface AppStateData {
   settings: AppSettings;
   staffUsers: StaffUser[];
@@ -286,6 +308,7 @@ export interface AppStateData {
   stockBalances: StockBalance[];
   stockMovements: StockMovement[];
   sales: Sale[];
+  sizeExchanges?: SizeExchangeRecord[];
   rfqProjects: RfqProject[];
   cashTransactions: CashTransaction[];
   activityLogs?: ActivityLog[];

@@ -259,6 +259,9 @@ function doPost(e) {
       if (Array.isArray(payload.cashbook)) {
         for (var k = 0; k < payload.cashbook.length; k++) applyCash_(cSh, payload.cashbook[k]);
       }
+      if (Array.isArray(payload.exchanges)) {
+        for (var exi = 0; exi < payload.exchanges.length; exi++) applyExchange_(ss, payload.exchanges[exi]);
+      }
       applied = 1;
     } else {
       applyOp_(vSh, cSh, payload);
@@ -294,6 +297,9 @@ function applyOp_(vSh, cSh, op) {
       break;
     case 'upsert_cash':
       applyCash_(cSh, op.data || op);
+      break;
+    case 'upsert_exchange':
+      applyExchange_(vSh.getParent(), op.data || op);
       break;
     case 'upsert_customer':
       // Original sheet stores customers inside batch sale columns; no-op here
@@ -495,6 +501,34 @@ function readOriginalSnapshot_(vSh, cSh) {
     });
   }
 
+  // 5. Exchange Log (optional tab; does not modify original VANGUARD invoice columns)
+  var exchanges = [];
+  var exSh = vSh.getParent().getSheetByName('Exchange Log');
+  if (exSh && exSh.getLastRow() > 1) {
+    var exVals = exSh.getRange(2, 1, exSh.getLastRow() - 1, 14).getValues();
+    for (var ei = 0; ei < exVals.length; ei++) {
+      var er = exVals[ei];
+      var exId = String(er[0] || '').trim();
+      var exInv = String(er[2] || '').trim();
+      if (!exId && !exInv) continue;
+      exchanges.push({
+        id: exId || ('ex_r' + (ei + 2)),
+        date: fmtDate_(er[1]),
+        invoiceNo: exInv,
+        customerName: String(er[3] || '').trim(),
+        fromSize: String(er[4] || '').trim(),
+        qty: num_(er[5]) || num_(er[9]) || 1,
+        fromBatch: String(er[6] || '').trim(),
+        condition: String(er[7] || '').toLowerCase().indexOf('damag') >= 0 ? 'damaged' : 'good',
+        toSize: String(er[8] || '').trim(),
+        toBatch: String(er[10] || '').trim(),
+        warehouse: String(er[11] || 'Dagon Sait Kan').trim(),
+        handledBy: String(er[12] || '').trim(),
+        note: String(er[13] || '').trim(),
+      });
+    }
+  }
+
   return {
     ok: true,
     updatedAt: new Date().toISOString(),
@@ -507,6 +541,7 @@ function readOriginalSnapshot_(vSh, cSh) {
     customers: customers,
     sales: sales,
     cashbook: cashbook,
+    exchanges: exchanges,
   };
 }
 
@@ -753,4 +788,75 @@ function applyBatch_(vSh, cSh, b) {
     ordVals.push([q > 0 ? q : '']);
   }
   vSh.getRange(matched.ordStart, matched.ordCol, 10, 1).setValues(ordVals);
+}
+
+function getOrCreateExchangeSheet_(ss) {
+  var sh = ss.getSheetByName('Exchange Log');
+  if (!sh) {
+    sh = ss.insertSheet('Exchange Log');
+    var headers = [[
+      'Exchange ID',
+      'Date',
+      'Invoice No',
+      'Customer',
+      'In Size (+ပြန်အဝင်)',
+      'In Qty (+)',
+      'In Batch',
+      'Condition',
+      'Out Size (-အထွက်)',
+      'Out Qty (-)',
+      'Out Batch',
+      'Warehouse',
+      'Handled By (လဲပေးသူ)',
+      'Note',
+    ]];
+    sh.getRange(1, 1, 1, 14).setValues(headers);
+    sh.getRange(1, 1, 1, 14)
+      .setBackground('#1E5AA8')
+      .setFontColor('#FFFFFF')
+      .setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function applyExchange_(ss, ex) {
+  if (!ex) return;
+  var sh = getOrCreateExchangeSheet_(ss);
+  var exId = String(ex.id || '').trim();
+  var qty = Math.max(1, num_(ex.qty));
+  var cond = String(ex.condition || 'good').toLowerCase() === 'damaged' ? 'Damaged (No Restock)' : 'Good (Restocked)';
+  var inQty = cond.indexOf('Damaged') >= 0 ? 0 : qty;
+
+  var rowData = [[
+    exId || ('ex_' + new Date().getTime()),
+    parseIsoToDate_(ex.date || '') || String(ex.date || ''),
+    String(ex.invoiceNo || ''),
+    String(ex.customerName || ''),
+    String(ex.fromSize || ''),
+    inQty,
+    String(ex.fromBatch || ''),
+    cond,
+    String(ex.toSize || ''),
+    -qty,
+    String(ex.toBatch || ex.fromBatch || ''),
+    String(ex.warehouse || 'Dagon Sait Kan'),
+    String(ex.handledBy || ''),
+    String(ex.note || ''),
+  ]];
+
+  var lastRow = sh.getLastRow();
+  var targetRow = -1;
+  if (lastRow > 1 && exId) {
+    var ids = sh.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (var i = 0; i < ids.length; i++) {
+      if (String(ids[i][0] || '').trim() === exId) {
+        targetRow = i + 2;
+        break;
+      }
+    }
+  }
+  if (targetRow === -1) targetRow = lastRow + 1;
+  sh.getRange(targetRow, 1, 1, 14).setValues(rowData);
+  sh.getRange(targetRow, 2).setNumberFormat('yyyy-mm-dd');
 }

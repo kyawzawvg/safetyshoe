@@ -37,6 +37,7 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
     voidSale,
     collectSalePayment,
     returnSaleItem,
+    exchangeSaleItem,
     convertQuoteToSale,
     showToast,
   } = useAppStore();
@@ -63,11 +64,19 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
   const [returnTarget, setReturnTarget] = useState<{
     sale: Sale;
     itemId: string;
+    variantId: string;
+    batchId: string;
     sizeLabel: string;
     maxQty: number;
   } | null>(null);
+  const [retMode, setRetMode] = useState<'exchange' | 'return'>('exchange');
   const [returnQty, setReturnQty] = useState('1');
   const [returnNote, setReturnNote] = useState('');
+  const [exToVariantId, setExToVariantId] = useState('var_vg_43');
+  const [exToBatchId, setExToBatchId] = useState('bat_8');
+  const [exWarehouseId, setExWarehouseId] = useState(state.warehouses[0]?.id || 'wh_dsk');
+  const [exCondition, setExCondition] = useState<'good' | 'damaged'>('good');
+  const [exDate, setExDate] = useState(todayIso());
 
   const [docType, setDocType] = useState<SaleDocType>('sale');
   const [saleDate, setSaleDate] = useState(todayIso());
@@ -88,6 +97,9 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
     (c) => c.contactType === 'customer' || c.contactType === 'both'
   );
   const arrivedBatches = state.batches.filter((b) => b.status !== 'ordered');
+  const vanguardVariants = state.variants
+    .filter((v) => v.productId === 'prod_vanguard')
+    .sort((a, b) => a.sortOrder - b.sortOrder);
 
   const getBatchUnitCost = (bId: string) => {
     const b = state.batches.find((x) => x.id === bId);
@@ -972,18 +984,33 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
                           {netQty > 0 && activeVoucher.docType !== 'quotation' && (
                             <button
                               onClick={() => {
+                                const origBatchId = it.batchId || activeVoucher.batchId || 'bat_8';
+                                const otherVar =
+                                  vanguardVariants.find((vv) => vv.id !== it.variantId) ||
+                                  vanguardVariants[0];
                                 setReturnTarget({
                                   sale: activeVoucher,
                                   itemId: it.id,
+                                  variantId: it.variantId,
+                                  batchId: origBatchId,
                                   sizeLabel: v?.sizeLabel || '',
                                   maxQty: netQty,
                                 });
+                                setRetMode('exchange');
                                 setReturnQty('1');
                                 setReturnNote('');
+                                setExToVariantId(otherVar?.id || it.variantId);
+                                setExToBatchId(origBatchId);
+                                setExWarehouseId(
+                                  activeVoucher.warehouseId || state.warehouses[0]?.id || 'wh_dsk'
+                                );
+                                setExCondition('good');
+                                setExDate(todayIso());
                               }}
-                              className="text-rose-600 hover:underline font-bold inline-flex items-center gap-0.5 cursor-pointer"
+                              className="text-[#1E5AA8] hover:underline font-bold inline-flex items-center gap-0.5 cursor-pointer"
                             >
-                              <RotateCcw className="w-3 h-3" /> {t('col_return')}
+                              <RotateCcw className="w-3 h-3" />{' '}
+                              {lang === 'en' ? 'Return / Exch' : 'ပြန်အပ် / လဲ'}
                             </button>
                           )}
                         </td>
@@ -1011,57 +1038,303 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
                   </div>
                 )}
               </div>
+
+              {/* Exchange History for this Voucher */}
+              {(() => {
+                const voucherExchanges = (state.sizeExchanges || []).filter(
+                  (ex) =>
+                    ex.saleId === activeVoucher.id ||
+                    ex.invoiceNo.toLowerCase() === activeVoucher.invoiceNo.toLowerCase()
+                );
+                if (voucherExchanges.length === 0) return null;
+                return (
+                  <div className="mt-4 pt-3 border-t border-slate-200 space-y-2">
+                    <div className="text-xs font-extrabold text-[#1E5AA8]">
+                      {lang === 'en'
+                        ? `Size Exchange History (${voucherExchanges.length})`
+                        : `ဆိုဒ်လဲလှယ်ထားသော မှတ်တမ်း (${voucherExchanges.length})`}
+                    </div>
+                    <div className="space-y-1.5">
+                      {voucherExchanges.map((ex) => (
+                        <div
+                          key={ex.id}
+                          className="p-2.5 rounded-xl bg-blue-50/70 border border-blue-200 text-xs space-y-0.5"
+                        >
+                          <div className="flex items-center justify-between gap-2 font-bold text-slate-900">
+                            <span>
+                              Size {ex.fromSize} ({ex.condition === 'good' ? `+${ex.qty} In` : 'Damaged'}) → Size {ex.toSize} (-{ex.qty} Out)
+                            </span>
+                            <span className="text-[11px] text-slate-500 mm-num">{ex.exchangeDate}</span>
+                          </div>
+                          <div className="text-[11px] text-slate-600">
+                            Batch: {ex.fromBatchLabel} → {ex.toBatchLabel} • {ex.warehouseName} •{' '}
+                            <strong className="text-[#1E5AA8]">
+                              {lang === 'en' ? 'By:' : 'လဲပေးသူ:'} {ex.handledBy}
+                            </strong>
+                          </div>
+                          {ex.note && (
+                            <div className="text-[11px] text-slate-500">Note: {ex.note}</div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>
       )}
 
-      {/* Return Item Modal */}
+      {/* Return / Size Exchange Modal */}
       {returnTarget && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              returnSaleItem(
-                returnTarget.sale.id,
-                returnTarget.itemId,
-                Number(returnQty) || 0,
-                returnNote
-              );
+              if (retMode === 'exchange') {
+                exchangeSaleItem({
+                  saleId: returnTarget.sale.id,
+                  saleItemId: returnTarget.itemId,
+                  qty: Number(returnQty) || 1,
+                  toVariantId: exToVariantId,
+                  toBatchId: exToBatchId,
+                  warehouseId: exWarehouseId,
+                  condition: exCondition,
+                  exchangeDate: exDate,
+                  note: returnNote,
+                });
+              } else if (isOwnerAdmin) {
+                returnSaleItem(
+                  returnTarget.sale.id,
+                  returnTarget.itemId,
+                  Number(returnQty) || 0,
+                  returnNote
+                );
+              }
               setReturnTarget(null);
             }}
-            className="bg-white w-full max-w-sm rounded-2xl p-5 space-y-4 shadow-2xl"
+            className="bg-white w-full max-w-md rounded-2xl p-5 space-y-3.5 shadow-2xl max-h-[90vh] overflow-y-auto"
           >
             <h3 className="font-bold text-base text-slate-900">
-              {t('modal_return_title')} (Size {returnTarget.sizeLabel})
+              {lang === 'en'
+                ? `Size ${returnTarget.sizeLabel} — Return / Exchange (#${returnTarget.sale.invoiceNo})`
+                : `Size ${returnTarget.sizeLabel} — ပြန်အပ် / ဆိုဒ်လဲ (#${returnTarget.sale.invoiceNo})`}
             </h3>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
-                {t('return_qty_lbl')} {returnTarget.maxQty} {t('pair_unit')})
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={returnTarget.maxQty}
-                required
-                value={returnQty}
-                onChange={(e) => setReturnQty(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl border border-slate-300 font-bold mm-num"
-              />
+
+            {/* Mode Switcher: Exchange (All Staff) vs Return/Refund (Michael Only) */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setRetMode('exchange')}
+                className={`py-2 px-3 rounded-xl text-xs font-extrabold border-2 transition cursor-pointer ${
+                  retMode === 'exchange'
+                    ? 'bg-[#1E5AA8] text-white border-[#1E5AA8]'
+                    : 'bg-slate-50 text-slate-700 border-slate-200'
+                }`}
+              >
+                {lang === 'en' ? 'Size Exchange' : 'ဆိုဒ်ပြန်လဲမည်'}
+              </button>
+              <button
+                type="button"
+                disabled={!isOwnerAdmin}
+                onClick={() => isOwnerAdmin && setRetMode('return')}
+                className={`py-2 px-3 rounded-xl text-xs font-extrabold border-2 transition ${
+                  !isOwnerAdmin
+                    ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                    : retMode === 'return'
+                    ? 'bg-rose-600 text-white border-rose-600 cursor-pointer'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 cursor-pointer'
+                }`}
+                title={!isOwnerAdmin ? 'Michael (Owner) Only' : ''}
+              >
+                {lang === 'en'
+                  ? isOwnerAdmin
+                    ? 'Return / Refund'
+                    : 'Return (Owner Only)'
+                  : isOwnerAdmin
+                  ? 'ငွေပြန်အမ်း / ပြန်အပ်'
+                  : 'ပြန်အပ် (Michael သာ)'}
+              </button>
             </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
-                {t('reason_label')}
-              </label>
-              <input
-                type="text"
-                placeholder={t('return_reason_ph')}
-                value={returnNote}
-                onChange={(e) => setReturnNote(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm"
-              />
-            </div>
-            <div className="flex gap-2">
+
+            {retMode === 'exchange' ? (
+              <div className="space-y-3">
+                <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] text-[#1E3A6D] leading-relaxed">
+                  {lang === 'en'
+                    ? 'Original invoice amount stays unchanged. Recorded automatically in Exchange Log (Google Sheet) with +In / -Out, Date & Staff.'
+                    : 'မူလဘောက်ချာငွေပမာဏ မပြောင်းပါ — Google Sheet ရှိ "Exchange Log" Tab မှာ (+ပြန်အဝင် / -အထွက်)၊ ရက်စွဲနှင့် လဲပေးသူအမည် မှတ်တမ်းတင်ပေးပါမည်။'}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      {lang === 'en'
+                        ? `Qty (max ${returnTarget.maxQty})`
+                        : `အရေအတွက် (အများဆုံး ${returnTarget.maxQty} ရံ)`}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={returnTarget.maxQty}
+                      required
+                      value={returnQty}
+                      onChange={(e) => setReturnQty(e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl border border-slate-300 font-bold mm-num"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      {lang === 'en' ? 'Exchange Date' : 'လဲပေးသည့်နေ့'}
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={exDate}
+                      onChange={(e) => setExDate(e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    {lang === 'en'
+                      ? `Returned Shoe Condition (Size ${returnTarget.sizeLabel})`
+                      : `ပြန်လာအပ်သော ဖိနပ်အခြေအနေ (Size ${returnTarget.sizeLabel})`}
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setExCondition('good')}
+                      className={`py-2 px-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        exCondition === 'good'
+                          ? 'bg-emerald-50 border-emerald-500 text-emerald-800'
+                          : 'bg-slate-50 border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {lang === 'en' ? 'Good (+Restock)' : 'အကောင်း (+Stock ပြန်ပေါင်း)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setExCondition('damaged')}
+                      className={`py-2 px-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        exCondition === 'damaged'
+                          ? 'bg-amber-50 border-amber-500 text-amber-800'
+                          : 'bg-slate-50 border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {lang === 'en' ? 'Damaged (No Restock)' : 'ပျက်စီး (Stock ပြန်မပေါင်း)'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      {lang === 'en' ? 'New Size Out (-)' : 'ထုတ်ပေးမည့် ဆိုဒ်အသစ် (-)'}
+                    </label>
+                    <select
+                      value={exToVariantId}
+                      onChange={(e) => setExToVariantId(e.target.value)}
+                      className="w-full h-10 px-2.5 rounded-xl border border-slate-300 text-sm font-bold"
+                    >
+                      {vanguardVariants.map((vv) => {
+                        const avail = state.stockBalances
+                          .filter((b) => b.variantId === vv.id && b.warehouseId === exWarehouseId)
+                          .reduce((s, b) => s + b.qtyOnHand, 0);
+                        return (
+                          <option key={vv.id} value={vv.id}>
+                            Size {vv.sizeLabel} ({avail} {lang === 'en' ? 'avail' : 'ရံ'})
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      {lang === 'en' ? 'Replacement Batch' : 'ထုတ်ပေးမည့် Batch'}
+                    </label>
+                    <select
+                      value={exToBatchId}
+                      onChange={(e) => setExToBatchId(e.target.value)}
+                      className="w-full h-10 px-2.5 rounded-xl border border-slate-300 text-xs font-bold"
+                    >
+                      {arrivedBatches.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.roundLabel} ({b.batchCode})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    {t('warehouse')}
+                  </label>
+                  <select
+                    value={exWarehouseId}
+                    onChange={(e) => setExWarehouseId(e.target.value)}
+                    className="w-full h-10 px-2.5 rounded-xl border border-slate-300 text-sm"
+                  >
+                    {state.warehouses.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    {t('notes')}
+                  </label>
+                  <input
+                    type="text"
+                    placeholder={
+                      lang === 'en'
+                        ? 'e.g. Size too tight, 6-month warranty exchange...'
+                        : 'ဥပမာ- ဆိုဒ်ကျပ်လို့ 42 မှ 43 ပြန်လဲပေး...'
+                    }
+                    value={returnNote}
+                    onChange={(e) => setReturnNote(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    {t('return_qty_lbl')} {returnTarget.maxQty} {t('pair_unit')})
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={returnTarget.maxQty}
+                    required
+                    value={returnQty}
+                    onChange={(e) => setReturnQty(e.target.value)}
+                    className="w-full h-11 px-3 rounded-xl border border-slate-300 font-bold mm-num"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    {t('reason_label')}
+                  </label>
+                  <input
+                    type="text"
+                    placeholder={t('return_reason_ph')}
+                    value={returnNote}
+                    onChange={(e) => setReturnNote(e.target.value)}
+                    className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setReturnTarget(null)}
@@ -1071,9 +1344,15 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
               </button>
               <button
                 type="submit"
-                className="flex-1 py-2.5 bg-rose-600 text-white font-bold rounded-xl cursor-pointer"
+                className={`flex-1 py-2.5 text-white font-bold rounded-xl cursor-pointer ${
+                  retMode === 'exchange' ? 'bg-[#1E5AA8] hover:bg-[#17488A]' : 'bg-rose-600 hover:bg-rose-700'
+                }`}
               >
-                {t('confirm_return_btn')}
+                {retMode === 'exchange'
+                  ? lang === 'en'
+                    ? 'Confirm Size Exchange'
+                    : 'ဆိုဒ်လဲမည်'
+                  : t('confirm_return_btn')}
               </button>
             </div>
           </form>

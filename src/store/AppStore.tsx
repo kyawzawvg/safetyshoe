@@ -14,6 +14,7 @@ import {
   RfqProject,
   Sale,
   SaleDocType,
+  SizeExchangeRecord,
   StaffUser,
   StockMovement,
   Warehouse,
@@ -40,6 +41,7 @@ import {
   buildSheetBatchPayload,
   buildSheetCashPayload,
   buildSheetCustomerPayload,
+  buildSheetExchangePayload,
   buildSheetSalePayloads,
   buildSheetSettingsOp,
   buildSheetStockRows,
@@ -157,6 +159,17 @@ export interface AppContextValue {
   voidSale: (saleId: string, reason: string) => { ok: boolean; message: string };
   collectSalePayment: (saleId: string, amountMmk: number, note?: string) => void;
   returnSaleItem: (saleId: string, saleItemId: string, returnQty: number, note: string) => void;
+  exchangeSaleItem: (params: {
+    saleId: string;
+    saleItemId: string;
+    qty: number;
+    toVariantId: string;
+    toBatchId: string;
+    warehouseId: string;
+    condition: 'good' | 'damaged';
+    exchangeDate: string;
+    note: string;
+  }) => { ok: boolean; message: string };
   convertQuoteToSale: (saleId: string) => void;
 
   createBatch: (payload: NewBatchPayload) => Batch;
@@ -1412,6 +1425,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const returnSaleItem = useCallback(
     (saleId: string, saleItemId: string, returnQty: number, note: string) => {
+      if (activeUser?.role !== 'owner') {
+        showToast(
+          lang === 'en'
+            ? 'Only Michael (Owner) can process refund/returns. Staff can use Size Exchange.'
+            : 'ငွေပြန်အမ်း/ပြန်အပ်ကို Michael (Owner) တစ်ဦးတည်းသာ ပြုလုပ်နိုင်ပါသည်။ ဝန်ထမ်းများ ဆိုဒ်လဲ (Exchange) သုံးနိုင်ပါသည်။'
+        );
+        return;
+      }
       if (returnQty <= 0) return;
       const prev = stateRef.current;
       const sale = prev.sales.find((s) => s.id === saleId);
@@ -1491,9 +1512,142 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ),
         { action: 'update_stock', data: buildSheetStockRows(nextSnap) },
       ]);
+      const retVar = prev.variants.find((v) => v.id === item.variantId);
+      appendActivity(
+        'Sale Return',
+        `#${sale.invoiceNo} (${sale.customerName}): Returned ${actualRet}x Size ${retVar?.sizeLabel || ''}${note ? ` — ${note}` : ''}`
+      );
       showToast(t('toast_return_done'));
     },
-    [activeUser, showToast, t, enqueueGoogleSheetOps]
+    [activeUser, showToast, t, lang, enqueueGoogleSheetOps, appendActivity]
+  );
+
+  const exchangeSaleItem = useCallback(
+    (params: {
+      saleId: string;
+      saleItemId: string;
+      qty: number;
+      toVariantId: string;
+      toBatchId: string;
+      warehouseId: string;
+      condition: 'good' | 'damaged';
+      exchangeDate: string;
+      note: string;
+    }): { ok: boolean; message: string } => {
+      const prev = stateRef.current;
+      const sale = prev.sales.find((s) => s.id === params.saleId);
+      if (!sale) return { ok: false, message: 'Voucher not found' };
+      const item = sale.items.find((i) => i.id === params.saleItemId);
+      if (!item) return { ok: false, message: 'Item not found' };
+
+      const maxQty = Math.max(0, item.qty - item.returnedQty);
+      const exQty = Math.min(maxQty, Math.max(1, Math.round(params.qty || 1)));
+      if (exQty <= 0) return { ok: false, message: 'Invalid quantity' };
+
+      const fromVar = prev.variants.find((v) => v.id === item.variantId);
+      const toVar = prev.variants.find((v) => v.id === params.toVariantId);
+      if (!toVar) return { ok: false, message: 'Please select replacement size' };
+
+      const fromBatchId = item.batchId || sale.batchId || 'bat_8';
+      const toBatchId = params.toBatchId || fromBatchId;
+      const fromBatch = prev.batches.find((b) => b.id === fromBatchId);
+      const toBatch = prev.batches.find((b) => b.id === toBatchId);
+      const whId = params.warehouseId || sale.warehouseId || prev.warehouses[0]?.id || 'wh_dsk';
+      const whObj = prev.warehouses.find((w) => w.id === whId);
+      const exDate = params.exchangeDate || todayIso();
+
+      // Adjust stock: +exQty for returned size (if good), -exQty for replacement size
+      let nextBalances = prev.stockBalances;
+      const newMoves: StockMovement[] = [];
+      if (params.condition === 'good') {
+        nextBalances = adjustBalanceInArray(
+          nextBalances,
+          item.variantId,
+          fromBatchId,
+          whId,
+          exQty
+        );
+        newMoves.push({
+          id: generateId('mv'),
+          moveDate: exDate,
+          moveType: 'return_in',
+          variantId: item.variantId,
+          batchId: fromBatchId,
+          toWarehouseId: whId,
+          qty: exQty,
+          refNo: sale.invoiceNo,
+          note: `ဆိုဒ်လဲ ပြန်အဝင် (Size ${fromVar?.sizeLabel || ''} → ${toVar.sizeLabel}) — ${sale.customerName}${params.note ? ` | ${params.note}` : ''}`,
+          createdBy: activeUser.name,
+        });
+      }
+
+      nextBalances = adjustBalanceInArray(
+        nextBalances,
+        toVar.id,
+        toBatchId,
+        whId,
+        -exQty
+      );
+      newMoves.push({
+        id: generateId('mv'),
+        moveDate: exDate,
+        moveType: 'sale_out',
+        variantId: toVar.id,
+        batchId: toBatchId,
+        fromWarehouseId: whId,
+        qty: exQty,
+        refNo: sale.invoiceNo,
+        note: `ဆိုဒ်လဲ အထွက် (Size ${fromVar?.sizeLabel || ''} → ${toVar.sizeLabel}${params.condition === 'damaged' ? ', Damaged' : ''}) — ${sale.customerName}${params.note ? ` | ${params.note}` : ''}`,
+        createdBy: activeUser.name,
+      });
+
+      const record: SizeExchangeRecord = {
+        id: generateId('ex'),
+        saleId: sale.id,
+        invoiceNo: sale.invoiceNo,
+        customerName: sale.customerName,
+        exchangeDate: exDate,
+        fromVariantId: item.variantId,
+        fromSize: fromVar?.sizeLabel || '',
+        fromBatchId,
+        fromBatchLabel: fromBatch?.roundLabel || fromBatchId,
+        toVariantId: toVar.id,
+        toSize: toVar.sizeLabel,
+        toBatchId,
+        toBatchLabel: toBatch?.roundLabel || toBatchId,
+        warehouseId: whId,
+        warehouseName: whObj?.name || 'Dagon Sait Kan',
+        qty: exQty,
+        condition: params.condition,
+        handledBy: activeUser.name,
+        note: params.note.trim(),
+      };
+
+      setState((curr) => ({
+        ...curr,
+        stockBalances: nextBalances,
+        stockMovements: [...newMoves, ...curr.stockMovements],
+        sizeExchanges: [record, ...(curr.sizeExchanges || [])],
+      }));
+
+      // Push ONLY to Exchange Log tab (original VANGUARD invoice column stays untouched!)
+      enqueueGoogleSheetOps([
+        { action: 'upsert_exchange', data: buildSheetExchangePayload(record) },
+      ]);
+
+      appendActivity(
+        'Size Exchange',
+        `#${sale.invoiceNo} (${sale.customerName}): ${exQty}x Size ${record.fromSize} (${params.condition === 'good' ? '+In' : 'Damaged'}) → Size ${record.toSize} (-Out, ${record.toBatchLabel}) by ${activeUser.name}`
+      );
+
+      const msg =
+        lang === 'en'
+          ? `Size exchanged: ${exQty}x Size ${record.fromSize} → Size ${record.toSize} (Recorded in Exchange Log)`
+          : `ဆိုဒ်လဲပြီးပါပြီ — Size ${record.fromSize} → Size ${record.toSize} (${exQty} ရံ) မှတ်တမ်းတင်ပြီးပါပြီ`;
+      showToast(msg);
+      return { ok: true, message: msg };
+    },
+    [activeUser, lang, showToast, enqueueGoogleSheetOps, appendActivity]
   );
 
   const convertQuoteToSale = useCallback(
@@ -2310,6 +2464,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         voidSale,
         collectSalePayment,
         returnSaleItem,
+        exchangeSaleItem,
         convertQuoteToSale,
         createBatch,
         receiveBatchStock,

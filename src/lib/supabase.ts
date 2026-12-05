@@ -606,6 +606,7 @@ export async function pullStateFromSupabase(
           }
         : { ...fallback.settings, supabaseUrl: resolvedUrl, supabaseAnonKey: resolvedKey },
       activityLogs: fallback.activityLogs || [],
+      sizeExchanges: fallback.sizeExchanges || [],
       staffUsers: (usersRes.data || []).map((u) => ({
         id: u.id,
         name: u.name,
