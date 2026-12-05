@@ -1,4 +1,16 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { AppLanguage, AppStateData, Sale } from '../types';
+
+interface NativePdfPluginInterface {
+  savePdfToDownloads(options: {
+    fileName: string;
+    base64Data: string;
+    openAfterSave?: boolean;
+  }): Promise<{ saved: boolean; fileName: string; path: string }>;
+  printHtml(options: { jobName: string; html: string }): Promise<void>;
+}
+
+const NativePdf = registerPlugin<NativePdfPluginInterface>('NativePdf');
 
 function esc(str: string): string {
   return String(str || '')
@@ -486,7 +498,29 @@ export function openFormalA4Pdf(
   state: AppStateData,
   lang: AppLanguage
 ): boolean {
-  const { previewHtml } = buildFormalA4Document(sale, state, lang);
+  const { pdfTitleStem, pageStyles, pageHtml, previewHtml } = buildFormalA4Document(
+    sale,
+    state,
+    lang
+  );
+
+  if (Capacitor.isNativePlatform()) {
+    const printableHtml = `<!doctype html>
+<html lang="${lang}">
+<head>
+  <meta charset="utf-8" />
+  <title>${esc(pdfTitleStem)}</title>
+  <style>
+    ${pageStyles}
+    body { background: #FFF; margin: 0; padding: 0; }
+    .page { width: 100%; min-height: auto; margin: 0; padding: 0; box-shadow: none; }
+  </style>
+</head>
+<body>${pageHtml}</body>
+</html>`;
+    void NativePdf.printHtml({ jobName: pdfTitleStem, html: printableHtml });
+    return true;
+  }
 
   const w = window.open('', '_blank', 'width=940,height=1050');
   if (w) {
@@ -746,6 +780,17 @@ export async function downloadFormalA4Pdf(
     }
 
     const fileName = `${pdfTitleStem}.pdf`;
+    if (Capacitor.isNativePlatform()) {
+      const dataUri = pdf.output('datauristring');
+      const base64Data = dataUri.includes('base64,') ? dataUri.split('base64,')[1] : dataUri;
+      const res = await NativePdf.savePdfToDownloads({
+        fileName,
+        base64Data,
+        openAfterSave: true,
+      });
+      return res?.saved ? res.path || fileName : null;
+    }
+
     pdf.save(fileName);
     return fileName;
   } catch (err) {

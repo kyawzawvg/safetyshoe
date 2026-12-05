@@ -20,6 +20,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(NativePdfPlugin.class);
         super.onCreate(savedInstanceState);
 
         Window window = getWindow();
