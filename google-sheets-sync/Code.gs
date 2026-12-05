@@ -260,7 +260,7 @@ function doPost(e) {
         for (var k = 0; k < payload.cashbook.length; k++) applyCash_(cSh, payload.cashbook[k]);
       }
       if (Array.isArray(payload.exchanges)) {
-        for (var exi = 0; exi < payload.exchanges.length; exi++) applyExchange_(ss, payload.exchanges[exi]);
+        for (var exi = 0; exi < payload.exchanges.length; exi++) applyExchange_(vSh, payload.exchanges[exi]);
       }
       applied = 1;
     } else {
@@ -299,7 +299,7 @@ function applyOp_(vSh, cSh, op) {
       applyCash_(cSh, op.data || op);
       break;
     case 'upsert_exchange':
-      applyExchange_(vSh.getParent(), op.data || op);
+      applyExchange_(vSh, op.data || op);
       break;
     case 'upsert_customer':
       // Original sheet stores customers inside batch sale columns; no-op here
@@ -384,8 +384,11 @@ function readOriginalSnapshot_(vSh, cSh) {
   }
 
   // 3. Sales across all 8 horizontal blocks (Cols J=10 .. AX=50 -> indices 9..49)
+  // Also extract EXCH columns appended at the end of each Batch table (never treated as sales)
   var sales = [];
   var custMap = {};
+  var exchangeMap = {};
+  var exchanges = [];
 
   for (var bi = 0; bi < BATCH_BLOCKS.length; bi++) {
     var blk = BATCH_BLOCKS[bi];
@@ -407,19 +410,83 @@ function readOriginalSnapshot_(vSh, cSh) {
       var dt = fmtDate_(vGrid[blk.dateRow - 1][c]);
       var inv = String(vGrid[blk.invRow - 1][c] || '').trim();
 
-      if (!custRaw && qtySum === 0 && paid === 0) continue;
+      if (!custRaw && qtySum === 0 && paid === 0 && !inv) continue;
       if (/^lost$/i.test(custRaw)) continue;
+
+      // Check optional note in row below Invoice No (col >= L / 0-indexed c >= 11 so col K "(xxx Pcs)" summary is untouched)
+      var noteBelow = (c >= 11 && blk.invRow < vGrid.length)
+        ? String(vGrid[blk.invRow][c] || '').trim()
+        : '';
+
+      // Detect Exchange column at the end of Batch table (e.g. "EXCH: ..." / "EX-442010")
+      if (/^EXCH(\s+(IN|OUT))?:/i.test(custRaw) || /^EX-(IN-|OUT-)?/i.test(inv)) {
+        var idMatch = noteBelow.match(/\[(ex_[^\]]+)\]/i);
+        var exKey = idMatch ? idMatch[1] : ('ex_b' + blk.idx + '_' + colToLetter_(c + 1));
+        var cleanExInv = inv.replace(/^EX-(IN-|OUT-)?/i, '').trim() || inv;
+        var cleanExCust = custRaw.replace(/^EXCH(\s+(IN|OUT))?:\s*/i, '').trim();
+        var isDamaged = /damaged/i.test(noteBelow);
+        var byMatch = noteBelow.match(/By:\s*([^|\[]+)/i);
+        var whMatch = noteBelow.match(/WH:\s*([^|\[]+)/i);
+        var pairMatch = noteBelow.match(/(\d{2})\s*\(([^)]*)\)\s*(?:→|->)\s*(\d{2})\s*\(\s*\+?(\d+)\s*\)/i);
+
+        // Extract optional free-form user note segments
+        var userNotes = [];
+        if (noteBelow) {
+          var parts = noteBelow.split('|');
+          for (var pi = 0; pi < parts.length; pi++) {
+            var seg = String(parts[pi] || '').trim();
+            if (!seg) continue;
+            if (/^By:/i.test(seg) || /^WH:/i.test(seg) || /^\[ex_/i.test(seg) || /→|->/.test(seg)) continue;
+            userNotes.push(seg);
+          }
+        }
+
+        if (!exchangeMap[exKey]) {
+          exchangeMap[exKey] = {
+            id: exKey,
+            date: dt,
+            invoiceNo: cleanExInv,
+            customerName: cleanExCust,
+            fromSize: pairMatch ? pairMatch[1] : '',
+            qty: pairMatch ? Math.max(1, num_(pairMatch[4])) : 1,
+            fromBatch: '',
+            condition: isDamaged ? 'damaged' : 'good',
+            toSize: pairMatch ? pairMatch[3] : '',
+            toBatch: '',
+            warehouse: whMatch ? String(whMatch[1]).trim() : 'Dagon Sait Kan',
+            handledBy: byMatch ? String(byMatch[1]).trim() : '',
+            note: userNotes.join(' | '),
+          };
+          exchanges.push(exchangeMap[exKey]);
+        }
+
+        var rec = exchangeMap[exKey];
+        for (var ei2 = 0; ei2 < 10; ei2++) {
+          var qVal = num_(sSizes[ei2]);
+          if (qVal < 0) {
+            rec.fromSize = String(36 + ei2);
+            rec.fromBatch = blk.round;
+            rec.qty = Math.abs(qVal);
+          } else if (qVal > 0) {
+            rec.toSize = String(36 + ei2);
+            rec.toBatch = blk.round;
+            rec.qty = qVal;
+          }
+        }
+        if (/^EXCH\s+IN:/i.test(custRaw) && !rec.fromBatch) rec.fromBatch = blk.round;
+        if (/^EXCH\s+OUT:/i.test(custRaw) && !rec.toBatch) rec.toBatch = blk.round;
+        if (isDamaged && !rec.fromBatch) rec.fromBatch = blk.round;
+        if (!rec.date && dt) rec.date = dt;
+        if (!rec.handledBy && byMatch) rec.handledBy = String(byMatch[1]).trim();
+        if (!rec.note && userNotes.length > 0) rec.note = userNotes.join(' | ');
+        continue;
+      }
 
       var phone = extractPhone_(custRaw);
       var cleanName = cleanCustomerName_(custRaw);
       var docType = /sample/i.test(custRaw) ? 'Sample' : (/gift/i.test(custRaw) ? 'Gift' : 'Sale');
       var colLet = colToLetter_(c + 1);
       var saleId = inv ? ('inv_' + inv) : ('vgd_b' + blk.idx + '_' + colLet);
-
-      // Check optional note in row below Invoice No (also carries Unpaid / Due metadata for 2-way sync!)
-      var noteBelow = (c >= 10 && blk.invRow < vGrid.length)
-        ? String(vGrid[blk.invRow][c] || '').trim()
-        : '';
 
       var unpaidAmt = 0;
       var creditDue = '';
@@ -472,6 +539,11 @@ function readOriginalSnapshot_(vSh, cSh) {
     }
   }
 
+  for (var exk = 0; exk < exchanges.length; exk++) {
+    if (!exchanges[exk].fromBatch) exchanges[exk].fromBatch = exchanges[exk].toBatch || '7th Batch';
+    if (!exchanges[exk].toBatch) exchanges[exk].toBatch = exchanges[exk].fromBatch || '7th Batch';
+  }
+
   var customers = [];
   for (var ck in custMap) {
     if (Object.prototype.hasOwnProperty.call(custMap, ck)) customers.push(custMap[ck]);
@@ -499,34 +571,6 @@ function readOriginalSnapshot_(vSh, cSh) {
       ref: ref,
       notes: '',
     });
-  }
-
-  // 5. Exchange Log (optional tab; does not modify original VANGUARD invoice columns)
-  var exchanges = [];
-  var exSh = vSh.getParent().getSheetByName('Exchange Log');
-  if (exSh && exSh.getLastRow() > 1) {
-    var exVals = exSh.getRange(2, 1, exSh.getLastRow() - 1, 14).getValues();
-    for (var ei = 0; ei < exVals.length; ei++) {
-      var er = exVals[ei];
-      var exId = String(er[0] || '').trim();
-      var exInv = String(er[2] || '').trim();
-      if (!exId && !exInv) continue;
-      exchanges.push({
-        id: exId || ('ex_r' + (ei + 2)),
-        date: fmtDate_(er[1]),
-        invoiceNo: exInv,
-        customerName: String(er[3] || '').trim(),
-        fromSize: String(er[4] || '').trim(),
-        qty: Math.abs(num_(er[5])) || Math.abs(num_(er[9])) || 1,
-        fromBatch: String(er[6] || '').trim(),
-        condition: String(er[7] || '').toLowerCase().indexOf('damag') >= 0 ? 'damaged' : 'good',
-        toSize: String(er[8] || '').trim(),
-        toBatch: String(er[10] || '').trim(),
-        warehouse: String(er[11] || 'Dagon Sait Kan').trim(),
-        handledBy: String(er[12] || '').trim(),
-        note: String(er[13] || '').trim(),
-      });
-    }
   }
 
   return {
@@ -790,73 +834,133 @@ function applyBatch_(vSh, cSh, b) {
   vSh.getRange(matched.ordStart, matched.ordCol, 10, 1).setValues(ordVals);
 }
 
-function getOrCreateExchangeSheet_(ss) {
-  var sh = ss.getSheetByName('Exchange Log');
-  if (!sh) {
-    sh = ss.insertSheet('Exchange Log');
-    var headers = [[
-      'Exchange ID',
-      'Date',
-      'Invoice No',
-      'Customer',
-      'In Size (+ပြန်အဝင်)',
-      'In Qty (+)',
-      'In Batch',
-      'Condition',
-      'Out Size (-အထွက်)',
-      'Out Qty (-)',
-      'Out Batch',
-      'Warehouse',
-      'Handled By (လဲပေးသူ)',
-      'Note',
-    ]];
-    sh.getRange(1, 1, 1, 14).setValues(headers);
-    sh.getRange(1, 1, 1, 14)
-      .setBackground('#1E5AA8')
-      .setFontColor('#FFFFFF')
-      .setFontWeight('bold');
-    sh.setFrozenRows(1);
-  }
-  return sh;
-}
+function writeExchangeCol_(vSh, blk, opts) {
+  // Start at col L (12) so col K's invRow+1 "(xxx Pcs)" summary cell stays 100% untouched
+  var startCol = 12;
+  var numCols = 50 - startCol + 1;
+  var hdrRow = vSh.getRange(blk.headerRow, startCol, 1, numCols).getValues()[0];
+  var invRow = vSh.getRange(blk.invRow, startCol, 1, numCols).getValues()[0];
+  var noteRow = vSh.getRange(blk.invRow + 1, startCol, 1, numCols).getValues()[0];
 
-function applyExchange_(ss, ex) {
-  if (!ex) return;
-  var sh = getOrCreateExchangeSheet_(ss);
-  var exId = String(ex.id || '').trim();
-  var qty = Math.max(1, num_(ex.qty));
-  var cond = String(ex.condition || 'good').toLowerCase() === 'damaged' ? 'Damaged (No Restock)' : 'Good (Restocked)';
-  var inQty = cond.indexOf('Damaged') >= 0 ? 0 : qty;
+  var targetCol = -1;
+  var firstEmptyCol = -1;
+  var tag = '[' + opts.exId + ']';
 
-  var rowData = [[
-    exId || ('ex_' + new Date().getTime()),
-    parseIsoToDate_(ex.date || '') || String(ex.date || ''),
-    String(ex.invoiceNo || ''),
-    String(ex.customerName || ''),
-    String(ex.fromSize || ''),
-    inQty,
-    String(ex.fromBatch || ''),
-    cond,
-    String(ex.toSize || ''),
-    -qty,
-    String(ex.toBatch || ex.fromBatch || ''),
-    String(ex.warehouse || 'Dagon Sait Kan'),
-    String(ex.handledBy || ''),
-    String(ex.note || ''),
-  ]];
-
-  var lastRow = sh.getLastRow();
-  var targetRow = -1;
-  if (lastRow > 1 && exId) {
-    var ids = sh.getRange(2, 1, lastRow - 1, 1).getValues();
-    for (var i = 0; i < ids.length; i++) {
-      if (String(ids[i][0] || '').trim() === exId) {
-        targetRow = i + 2;
-        break;
-      }
+  for (var i = 0; i < numCols; i++) {
+    var existingNote = String(noteRow[i] || '');
+    var existingHdr = String(hdrRow[i] || '').trim();
+    var existingInv = String(invRow[i] || '').trim();
+    if (opts.exId && existingNote.indexOf(tag) >= 0) {
+      targetCol = startCol + i;
+      break;
+    }
+    if (firstEmptyCol === -1 && !existingHdr && !existingInv) {
+      firstEmptyCol = startCol + i;
     }
   }
-  if (targetRow === -1) targetRow = lastRow + 1;
-  sh.getRange(targetRow, 1, 1, 14).setValues(rowData);
-  sh.getRange(targetRow, 2).setNumberFormat('yyyy-mm-dd');
+  if (targetCol === -1) targetCol = firstEmptyCol;
+  if (targetCol === -1) {
+    throw new Error('No empty columns left in ' + blk.round + ' (cols J..AX full).');
+  }
+
+  var colLet = colToLetter_(targetCol);
+  vSh.getRange(blk.headerRow, targetCol)
+    .setValue(opts.header)
+    .setBackground('#DCE9F5')
+    .setFontColor('#1E3A6D')
+    .setFontWeight('bold');
+
+  var sizeColVals = [];
+  for (var si = 0; si < 10; si++) {
+    var q = opts.sizes[si] || 0;
+    sizeColVals.push([q !== 0 ? q : '']);
+  }
+  vSh.getRange(blk.sizeStart, targetCol, 10, 1).setValues(sizeColVals);
+
+  var dtVal = parseIsoToDate_(opts.date);
+  vSh.getRange(blk.totalRow, targetCol, 6, 1).setValues([
+    ['=SUM(' + colLet + blk.sizeStart + ':' + colLet + (blk.sizeStart + 9) + ')'],
+    [''],
+    [0],
+    [0],
+    [dtVal],
+    [opts.invLabel]
+  ]);
+  if (dtVal) {
+    vSh.getRange(blk.dateRow, targetCol).setNumberFormat('dd-mmm-yyyy');
+  }
+
+  if (targetCol >= 12) {
+    vSh.getRange(blk.invRow + 1, targetCol).setValue(opts.noteText);
+  }
+}
+
+function applyExchange_(vSh, ex) {
+  if (!ex) return;
+  var exId = String(ex.id || ('ex_' + new Date().getTime())).trim();
+  var inv = String(ex.invoiceNo || '').replace(/^EX-(IN-|OUT-)?/i, '').trim();
+  var cust = String(ex.customerName || 'Customer').trim();
+  var qty = Math.max(1, Math.abs(num_(ex.qty)) || 1);
+  var isDamaged = String(ex.condition || 'good').toLowerCase() === 'damaged';
+  var fromSize = String(ex.fromSize || '').trim();
+  var toSize = String(ex.toSize || '').trim();
+  var fromIdx = Number(fromSize) - 36;
+  var toIdx = Number(toSize) - 36;
+
+  var fromBlk = findBatchBlock_(ex.fromBatch);
+  var toBlk = findBatchBlock_(ex.toBatch || ex.fromBatch);
+
+  var inTag = isDamaged ? 'Damaged' : ('-' + qty);
+  var outTag = '+' + qty;
+  var cleanNote = String(ex.note || '')
+    .replace(/By:\s*[^|\[]+\|?/gi, '')
+    .replace(/WH:\s*[^|\[]+\|?/gi, '')
+    .replace(/\[ex_[^\]]+\]/gi, '')
+    .trim();
+
+  var metaParts = [
+    'By: ' + String(ex.handledBy || 'Staff').trim(),
+    fromSize + '(' + inTag + ')→' + toSize + '(' + outTag + ')',
+    'WH: ' + String(ex.warehouse || 'Dagon Sait Kan').trim(),
+  ];
+  if (cleanNote) metaParts.push(cleanNote);
+  metaParts.push('[' + exId + ']');
+  var noteText = metaParts.join(' | ');
+
+  if (fromBlk.idx === toBlk.idx) {
+    var sizes = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    if (!isDamaged && fromIdx >= 0 && fromIdx < 10) sizes[fromIdx] -= qty;
+    if (toIdx >= 0 && toIdx < 10) sizes[toIdx] += qty;
+    writeExchangeCol_(vSh, fromBlk, {
+      exId: exId,
+      header: 'EXCH: ' + cust,
+      sizes: sizes,
+      date: ex.date || '',
+      invLabel: 'EX-' + inv,
+      noteText: noteText,
+    });
+  } else {
+    if (!isDamaged) {
+      var inSizes = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+      if (fromIdx >= 0 && fromIdx < 10) inSizes[fromIdx] = -qty;
+      writeExchangeCol_(vSh, fromBlk, {
+        exId: exId,
+        header: 'EXCH IN: ' + cust,
+        sizes: inSizes,
+        date: ex.date || '',
+        invLabel: 'EX-IN-' + inv,
+        noteText: noteText,
+      });
+    }
+    var outSizes = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    if (toIdx >= 0 && toIdx < 10) outSizes[toIdx] = qty;
+    writeExchangeCol_(vSh, toBlk, {
+      exId: exId,
+      header: 'EXCH OUT: ' + cust,
+      sizes: outSizes,
+      date: ex.date || '',
+      invLabel: 'EX-OUT-' + inv,
+      noteText: noteText,
+    });
+  }
 }

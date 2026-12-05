@@ -1649,8 +1649,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const msg =
         lang === 'en'
-          ? `Size exchanged: ${exQty}x Size ${record.fromSize} → Size ${record.toSize} (Recorded in Exchange Log)`
-          : `ဆိုဒ်လဲပြီးပါပြီ — Size ${record.fromSize} → Size ${record.toSize} (${exQty} ရံ) မှတ်တမ်းတင်ပြီးပါပြီ`;
+          ? `Size exchanged: ${exQty}x Size ${record.fromSize} → Size ${record.toSize} (Added to Batch table & Stock updated)`
+          : `ဆိုဒ်လဲပြီးပါပြီ — Size ${record.fromSize} → Size ${record.toSize} (${exQty} ရံ) Batch ဇယားနောက်ဆုံးနှင့် Stock တွင် မှတ်တမ်းတင်ပြီးပါပြီ`;
       showToast(msg);
       return { ok: true, message: msg };
     },

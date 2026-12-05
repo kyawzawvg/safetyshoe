@@ -1162,8 +1162,8 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
               <div className="space-y-3">
                 <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] text-[#1E3A6D] leading-relaxed">
                   {lang === 'en'
-                    ? 'Original invoice amount stays unchanged. Recorded automatically in Exchange Log (Google Sheet) with +In / -Out, Date & Staff.'
-                    : 'မူလဘောက်ချာငွေပမာဏ မပြောင်းပါ — Google Sheet ရှိ "Exchange Log" Tab မှာ (+ပြန်အဝင် / -အထွက်)၊ ရက်စွဲနှင့် လဲပေးသူအမည် မှတ်တမ်းတင်ပေးပါမည်။'}
+                    ? 'Original invoice stays untouched. Appends an EXCH column at the end of that Batch table on Google Sheet VANGUARD (-In / +Out, Date, Invoice # & Staff) and updates Stock.'
+                    : 'မူလဘောက်ချာငွေပမာဏ မပြောင်းပါ — Google Sheet ရှိ သက်ဆိုင်ရာ Batch ဇယား နောက်ဆုံး Column မှာ (-ပြန်အဝင် / +အထွက်)၊ ရက်စွဲ၊ ဘောက်ချာနံပါတ်နှင့် လဲပေးသူအမည် ထည့်ပြီး Stock ပါ Update လုပ်ပေးပါမည်။'}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
