@@ -517,7 +517,7 @@ function readOriginalSnapshot_(vSh, cSh) {
         invoiceNo: exInv,
         customerName: String(er[3] || '').trim(),
         fromSize: String(er[4] || '').trim(),
-        qty: num_(er[5]) || num_(er[9]) || 1,
+        qty: Math.abs(num_(er[5])) || Math.abs(num_(er[9])) || 1,
         fromBatch: String(er[6] || '').trim(),
         condition: String(er[7] || '').toLowerCase().indexOf('damag') >= 0 ? 'damaged' : 'good',
         toSize: String(er[8] || '').trim(),

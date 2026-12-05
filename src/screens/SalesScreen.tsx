@@ -72,7 +72,7 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
   const [retMode, setRetMode] = useState<'exchange' | 'return'>('exchange');
   const [returnQty, setReturnQty] = useState('1');
   const [returnNote, setReturnNote] = useState('');
-  const [exToVariantId, setExToVariantId] = useState('var_vg_43');
+  const [exToVariantId, setExToVariantId] = useState('var_vgd_43');
   const [exToBatchId, setExToBatchId] = useState('bat_8');
   const [exWarehouseId, setExWarehouseId] = useState(state.warehouses[0]?.id || 'wh_dsk');
   const [exCondition, setExCondition] = useState<'good' | 'damaged'>('good');

@@ -484,7 +484,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Auto-pull latest data whenever staff returns to the app tab/window
     const handleVisibility = async () => {
       if (document.visibilityState !== 'visible' || !cloudReadyRef.current) return;
-      const { supabaseUrl, supabaseAnonKey } = stateRef.current.settings;
+      const { supabaseUrl, supabaseAnonKey, googleSheetSyncUrl, googleSheetSyncKey } = stateRef.current.settings;
+      if (isGoogleSheetConfigured(googleSheetSyncUrl, googleSheetSyncKey)) return;
       const res = await pullStateFromSupabase(supabaseUrl, supabaseAnonKey, stateRef.current);
       if (!cancelled && res.ok && res.data) {
         skipNextAutoPushRef.current = true;
@@ -1630,9 +1631,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         sizeExchanges: [record, ...(curr.sizeExchanges || [])],
       }));
 
-      // Push ONLY to Exchange Log tab (original VANGUARD invoice column stays untouched!)
+      // Push BOTH Exchange Log row AND updated warehouse stock (VANGUARD!C4:D13)
+      // Original VANGUARD invoice columns remain 100% untouched!
+      const nextSnap: AppStateData = {
+        ...prev,
+        stockBalances: nextBalances,
+      };
       enqueueGoogleSheetOps([
         { action: 'upsert_exchange', data: buildSheetExchangePayload(record) },
+        { action: 'update_stock', data: buildSheetStockRows(nextSnap) },
       ]);
 
       appendActivity(
