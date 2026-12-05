@@ -107,6 +107,56 @@ export function openFormalA4Pdf(
     })
     .join('');
 
+  const voucherExchanges = (state.sizeExchanges || []).filter(
+    (ex) =>
+      ex.saleId === sale.id ||
+      ex.invoiceNo.toLowerCase() === String(sale.invoiceNo || '').toLowerCase()
+  );
+
+  const exchangeRowsHtml = voucherExchanges
+    .map(
+      (ex) => `
+      <tr>
+        <td>${esc(ex.exchangeDate)}</td>
+        <td>Size ${esc(ex.fromSize)} (${
+          ex.condition === 'good' ? '+' + fmtNum(ex.qty) + ' Good' : 'Damaged'
+        })</td>
+        <td style="font-weight:700;color:#1E3A6D;">Size ${esc(ex.toSize)} (-${fmtNum(ex.qty)} Out)</td>
+        <td>${esc(ex.fromBatchLabel)} → ${esc(ex.toBatchLabel)}${
+          ex.warehouseName ? ' (' + esc(ex.warehouseName) + ')' : ''
+        }</td>
+        <td style="font-weight:600;">${esc(ex.handledBy)}</td>
+        <td>${esc(ex.note || '-')}</td>
+      </tr>
+    `
+    )
+    .join('');
+
+  const exchangeSectionHtml =
+    voucherExchanges.length > 0
+      ? `<div class="exch-box">
+           <div class="exch-hdr">SIZE EXCHANGE RECORD / ဆိုဒ်လဲလှယ်မှတ်တမ်း (${voucherExchanges.length})</div>
+           <table class="exch-tbl">
+             <thead>
+               <tr>
+                 <th>Date</th>
+                 <th>Returned In</th>
+                 <th>Replaced Out</th>
+                 <th>Batch / WH</th>
+                 <th>Handled By</th>
+                 <th>Note</th>
+               </tr>
+             </thead>
+             <tbody>${exchangeRowsHtml}</tbody>
+           </table>
+         </div>`
+      : '';
+
+  const pdfTitleStem = `Vanguard_${docTitle.replace(/\s+/g, '_')}_${sale.invoiceNo}_${sale.customerName
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, 28)}`.replace(/_+$/, '');
+
   const statusText = isQuote
     ? 'QUOTATION'
     : sale.unpaidMmk > 0
@@ -125,7 +175,7 @@ export function openFormalA4Pdf(
 <html lang="${lang}">
 <head>
   <meta charset="utf-8" />
-  <title>${esc(docTitle)} #${esc(sale.invoiceNo)} - ${esc(settings.companyName)}</title>
+  <title>${esc(pdfTitleStem)}</title>
   <style>
     @page { size: A4 portrait; margin: 14mm; }
     * { box-sizing: border-box; }
@@ -187,6 +237,23 @@ export function openFormalA4Pdf(
     }
     tbody td { padding: 8px 10px; border: 1px solid #B7D1EA; }
     tbody tr:nth-child(even) { background: #F6FAFE; }
+    .exch-box {
+      border: 1px solid #8EB6DB; border-radius: 8px; overflow: hidden; margin-bottom: 14px;
+      page-break-inside: avoid;
+    }
+    .exch-hdr {
+      background: #DCE9F5; color: #1E3A6D; padding: 6px 10px; font-weight: 800; font-size: 10.5px;
+      letter-spacing: 0.5px; border-bottom: 1px solid #8EB6DB;
+    }
+    .exch-tbl { width: 100%; border-collapse: collapse; margin: 0; font-size: 11px; border: none; }
+    .exch-tbl thead th {
+      background: #F0F6FC; color: #1E3A6D; padding: 6px 8px; font-size: 10px; font-weight: 800;
+      text-align: left; border-bottom: 1px solid #B7D1EA; border-left: none; border-right: none; border-top: none;
+    }
+    .exch-tbl tbody td {
+      padding: 6px 8px; border-bottom: 1px solid #E2E8F0; border-left: none; border-right: none;
+    }
+    .exch-tbl tbody tr:last-child td { border-bottom: none; }
     .totals-wrap { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; margin-top: 4px; }
     .notes-col { flex: 1; font-size: 11px; color: #475569; line-height: 1.6; }
     .totals-box { width: 260px; border: 1px solid #8EB6DB; border-radius: 8px; overflow: hidden; }
@@ -274,6 +341,8 @@ export function openFormalA4Pdf(
       </tbody>
     </table>
 
+    ${exchangeSectionHtml}
+
     <div class="totals-wrap">
       <div class="notes-col">
         ${sale.notes ? `<div><strong>Notes:</strong> ${esc(sale.notes)}</div>` : ''}
@@ -311,10 +380,60 @@ export function openFormalA4Pdf(
 </body>
 </html>`;
 
+  const autoPrintScript = `<script>
+  (function () {
+    var printed = false;
+    function triggerPrint() {
+      if (printed) return;
+      printed = true;
+      setTimeout(function () {
+        try { window.focus(); window.print(); } catch (e) {}
+      }, 250);
+    }
+    if (document.readyState === 'complete') triggerPrint();
+    else window.addEventListener('load', triggerPrint);
+  })();
+</script>
+</body>`;
+
   const w = window.open('', '_blank', 'width=920,height=1050');
-  if (!w) return false;
-  w.document.open();
-  w.document.write(html);
-  w.document.close();
+  if (w) {
+    w.document.open();
+    w.document.write(html.replace('</body>', autoPrintScript));
+    w.document.close();
+    return true;
+  }
+
+  // Fallback when browser blocks popups: render in hidden iframe and open Save-as-PDF dialog immediately
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.style.visibility = 'hidden';
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentDocument || iframe.contentWindow?.document;
+  if (!doc) {
+    iframe.remove();
+    return false;
+  }
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  setTimeout(() => {
+    try {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+    } catch {
+      // Ignore print error
+    } finally {
+      setTimeout(() => iframe.remove(), 2000);
+    }
+  }, 250);
+
   return true;
 }
