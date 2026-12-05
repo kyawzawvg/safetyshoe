@@ -1,5 +1,14 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { ActivityCategory, ActivityLog, ActivitySeverity, AppLanguage, AppStateData, StaffRole, StaffUser } from '../types';
+import {
+  ActivityCategory,
+  ActivityLog,
+  ActivitySeverity,
+  AppLanguage,
+  AppStateData,
+  SizeExchangeRecord,
+  StaffRole,
+  StaffUser,
+} from '../types';
 
 export const DEFAULT_SUPABASE_URL =
   (import.meta.env.VITE_SUPABASE_URL as string | undefined) || '';
@@ -105,12 +114,13 @@ export async function testSupabaseConnection(
 }
 
 export async function deleteRowFromSupabase(
-  table: 'batch_costs' | 'cash_transactions',
+  table: 'batch_costs' | 'cash_transactions' | 'sales',
   id: string,
   url?: string,
   key?: string
 ): Promise<void> {
-  const client = getSupabaseClient(url, key);
+  const { resolvedUrl, resolvedKey } = resolveSupabaseConfig(url, key);
+  const client = getSupabaseClient(resolvedUrl, resolvedKey);
   if (!client) return;
   try {
     await client.from(table).delete().eq('id', id);
@@ -177,6 +187,90 @@ export async function fetchActivityLogsFromSupabase(
       category: (row.category || undefined) as ActivityCategory | undefined,
       refNo: row.ref_no ? String(row.ref_no) : undefined,
       severity: (row.severity === 'high' ? 'high' : 'normal') as ActivitySeverity,
+    }));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Push one or more SizeExchangeRecord entries to Supabase size_exchanges table (failsafe if table missing)
+ */
+export async function upsertSizeExchangesToSupabase(
+  exchanges: SizeExchangeRecord[],
+  url?: string,
+  key?: string
+): Promise<boolean> {
+  const { resolvedUrl, resolvedKey } = resolveSupabaseConfig(url, key);
+  const client = getSupabaseClient(resolvedUrl, resolvedKey);
+  if (!client || exchanges.length === 0) return false;
+  try {
+    const { error } = await client.from('size_exchanges').upsert(
+      exchanges.map((ex) => ({
+        id: ex.id,
+        sale_id: ex.saleId,
+        invoice_no: ex.invoiceNo,
+        customer_name: ex.customerName,
+        exchange_date: ex.exchangeDate,
+        from_variant_id: ex.fromVariantId,
+        from_size: ex.fromSize,
+        from_batch_id: ex.fromBatchId,
+        from_batch_label: ex.fromBatchLabel,
+        to_variant_id: ex.toVariantId,
+        to_size: ex.toSize,
+        to_batch_id: ex.toBatchId,
+        to_batch_label: ex.toBatchLabel,
+        warehouse_id: ex.warehouseId,
+        warehouse_name: ex.warehouseName,
+        qty: ex.qty,
+        condition: ex.condition,
+        handled_by: ex.handledBy,
+        note: ex.note || '',
+      }))
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Fetch SizeExchangeRecord entries from Supabase size_exchanges table (returns null gracefully if missing)
+ */
+export async function fetchSizeExchangesFromSupabase(
+  url?: string,
+  key?: string
+): Promise<SizeExchangeRecord[] | null> {
+  const { resolvedUrl, resolvedKey } = resolveSupabaseConfig(url, key);
+  const client = getSupabaseClient(resolvedUrl, resolvedKey);
+  if (!client) return null;
+  try {
+    const { data, error } = await client
+      .from('size_exchanges')
+      .select('*')
+      .order('exchange_date', { ascending: false })
+      .limit(300);
+    if (error || !data) return null;
+    return data.map((row) => ({
+      id: String(row.id),
+      saleId: String(row.sale_id || ''),
+      invoiceNo: String(row.invoice_no || ''),
+      customerName: String(row.customer_name || ''),
+      exchangeDate: String(row.exchange_date || ''),
+      fromVariantId: String(row.from_variant_id || ''),
+      fromSize: String(row.from_size || ''),
+      fromBatchId: String(row.from_batch_id || ''),
+      fromBatchLabel: String(row.from_batch_label || ''),
+      toVariantId: String(row.to_variant_id || ''),
+      toSize: String(row.to_size || ''),
+      toBatchId: String(row.to_batch_id || ''),
+      toBatchLabel: String(row.to_batch_label || ''),
+      warehouseId: String(row.warehouse_id || ''),
+      warehouseName: String(row.warehouse_name || ''),
+      qty: Number(row.qty || 1),
+      condition: row.condition === 'damaged' ? 'damaged' : 'good',
+      handledBy: String(row.handled_by || 'Staff'),
+      note: String(row.note || ''),
     }));
   } catch {
     return null;
@@ -520,6 +614,39 @@ export async function pushStateToSupabase(
       if (ctRes.error) throw new Error(ctRes.error.message);
     }
 
+    // Failsafe v2 cloud extensions (Company Profile columns, size_exchanges, activity_logs)
+    // Wrapped so core sync still succeeds gracefully if migration SQL hasn't been run yet
+    try {
+      await client
+        .from('app_settings')
+        .update({
+          company_logo_data_url: state.settings.companyLogoDataUrl || '',
+          company_address: state.settings.companyAddress || '',
+          company_phone: state.settings.companyPhone || '',
+          company_email: state.settings.companyEmail || '',
+          company_bank_info: state.settings.companyBankInfo || '',
+          invoice_terms: state.settings.invoiceTerms || '',
+          quotation_terms: state.settings.quotationTerms || '',
+        })
+        .eq('id', state.settings.id || 'default');
+    } catch {
+      // Columns added by migration_v2_full_db.sql
+    }
+    if (state.sizeExchanges && state.sizeExchanges.length > 0) {
+      await upsertSizeExchangesToSupabase(
+        state.sizeExchanges,
+        state.settings.supabaseUrl,
+        state.settings.supabaseAnonKey
+      );
+    }
+    if (state.activityLogs && state.activityLogs.length > 0) {
+      await upsertActivityLogsToSupabase(
+        state.activityLogs.slice(0, 200),
+        state.settings.supabaseUrl,
+        state.settings.supabaseAnonKey
+      );
+    }
+
     return {
       ok: true,
       message:
@@ -644,7 +771,10 @@ export async function pullStateFromSupabase(
       itemsBySale.set(row.sale_id, list);
     }
 
-    const cloudLogs = await fetchActivityLogsFromSupabase(resolvedUrl, resolvedKey);
+    const [cloudLogs, cloudExchanges] = await Promise.all([
+      fetchActivityLogsFromSupabase(resolvedUrl, resolvedKey),
+      fetchSizeExchangesFromSupabase(resolvedUrl, resolvedKey),
+    ]);
     const mergedLogsMap = new Map<string, ActivityLog>();
     for (const l of cloudLogs || []) mergedLogsMap.set(l.id, l);
     for (const l of fallback.activityLogs || []) {
@@ -653,6 +783,15 @@ export async function pullStateFromSupabase(
     const mergedActivityLogs = [...mergedLogsMap.values()]
       .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
       .slice(0, 500);
+
+    const mergedExMap = new Map<string, SizeExchangeRecord>();
+    for (const ex of cloudExchanges || []) mergedExMap.set(ex.id, ex);
+    for (const ex of fallback.sizeExchanges || []) {
+      if (!mergedExMap.has(ex.id)) mergedExMap.set(ex.id, ex);
+    }
+    const mergedExchanges = [...mergedExMap.values()].sort((a, b) =>
+      b.exchangeDate.localeCompare(a.exchangeDate)
+    );
 
     const pulled: AppStateData = {
       settings: sRow
@@ -670,17 +809,24 @@ export async function pullStateFromSupabase(
             googleSheetSyncKey: fallback.settings.googleSheetSyncKey || '',
             googleSheetAutoSync: fallback.settings.googleSheetAutoSync !== false,
             googleSheetLastSyncAt: fallback.settings.googleSheetLastSyncAt,
-            companyLogoDataUrl: fallback.settings.companyLogoDataUrl,
-            companyAddress: fallback.settings.companyAddress,
-            companyPhone: fallback.settings.companyPhone,
-            companyEmail: fallback.settings.companyEmail,
-            companyBankInfo: fallback.settings.companyBankInfo,
-            invoiceTerms: fallback.settings.invoiceTerms,
-            quotationTerms: fallback.settings.quotationTerms,
+            companyLogoDataUrl:
+              (sRow.company_logo_data_url as string) || fallback.settings.companyLogoDataUrl,
+            companyAddress:
+              (sRow.company_address as string) || fallback.settings.companyAddress,
+            companyPhone:
+              (sRow.company_phone as string) || fallback.settings.companyPhone,
+            companyEmail:
+              (sRow.company_email as string) || fallback.settings.companyEmail,
+            companyBankInfo:
+              (sRow.company_bank_info as string) || fallback.settings.companyBankInfo,
+            invoiceTerms:
+              (sRow.invoice_terms as string) || fallback.settings.invoiceTerms,
+            quotationTerms:
+              (sRow.quotation_terms as string) || fallback.settings.quotationTerms,
           }
         : { ...fallback.settings, supabaseUrl: resolvedUrl, supabaseAnonKey: resolvedKey },
       activityLogs: mergedActivityLogs,
-      sizeExchanges: fallback.sizeExchanges || [],
+      sizeExchanges: mergedExchanges,
       staffUsers: (usersRes.data || []).map((u) => ({
         id: u.id,
         name: u.name,

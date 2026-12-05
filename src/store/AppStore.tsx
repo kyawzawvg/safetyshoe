@@ -38,6 +38,7 @@ import {
   pushStateToSupabase,
   testSupabaseConnection,
   upsertActivityLogsToSupabase,
+  upsertSizeExchangesToSupabase,
   upsertStaffUsersToSupabase,
 } from '../lib/supabase';
 import { hashPassword, MICHAEL_DEFAULT_HASH, verifyPassword } from '../lib/auth';
@@ -414,6 +415,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           skipNextAutoPushRef.current = true;
           setState(res.data);
           setGsheetStatus('connected');
+          // Mirror manual Google Sheet pulls cleanly into Supabase Database
+          if (showMessage && cloudReadyRef.current) {
+            void pushStateToSupabase(res.data, currentLang);
+          }
           if (showMessage) showToast(res.message);
           return { ok: true, message: res.message };
         } else {
@@ -1184,6 +1189,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           { action: 'update_stock', data: buildSheetStockRows(nextSnap) },
         ]);
       }
+      if (cloudReadyRef.current) {
+        void deleteRowFromSupabase(
+          'sales',
+          saleId,
+          prev.settings.supabaseUrl,
+          prev.settings.supabaseAnonKey
+        );
+      }
       appendActivity(
         'Sale Voided',
         `${target.customerName} (${target.totalQty} prs, ${target.totalSaleMmk.toLocaleString()} Ks) — ${reason || 'Cancelled'}`,
@@ -1744,6 +1757,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         { action: 'upsert_exchange', data: buildSheetExchangePayload(record) },
         { action: 'update_stock', data: buildSheetStockRows(nextSnap) },
       ]);
+      void upsertSizeExchangesToSupabase(
+        [record],
+        prev.settings.supabaseUrl,
+        prev.settings.supabaseAnonKey
+      );
 
       appendActivity(
         'Size Exchange',

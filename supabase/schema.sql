@@ -16,6 +16,13 @@ create table if not exists app_settings (
   default_currency text not null default 'MMK',
   low_stock_threshold integer not null default 15,
   is_staging boolean not null default true,
+  company_logo_data_url text default '',
+  company_address text default '',
+  company_phone text default '',
+  company_email text default '',
+  company_bank_info text default '',
+  invoice_terms text default '',
+  quotation_terms text default '',
   updated_at timestamptz not null default now()
 );
 
@@ -271,6 +278,30 @@ create table if not exists activity_logs (
   severity text not null default 'normal'
 );
 
+-- 13. Size Exchanges (Synced across devices & Google Sheet)
+create table if not exists size_exchanges (
+  id text primary key,
+  sale_id text not null,
+  invoice_no text not null,
+  customer_name text not null,
+  exchange_date date not null default current_date,
+  from_variant_id text not null,
+  from_size text not null,
+  from_batch_id text not null,
+  from_batch_label text not null,
+  to_variant_id text not null,
+  to_size text not null,
+  to_batch_id text not null,
+  to_batch_label text not null,
+  warehouse_id text not null,
+  warehouse_name text not null,
+  qty integer not null default 1,
+  condition text not null default 'good',
+  handled_by text not null default 'Staff',
+  note text default '',
+  created_at timestamptz not null default now()
+);
+
 -- Enable Row Level Security (Staging permissive policy; tighten with Supabase Auth for production)
 alter table app_settings enable row level security;
 alter table staff_users enable row level security;
@@ -288,6 +319,7 @@ alter table sale_items enable row level security;
 alter table rfq_projects enable row level security;
 alter table cash_transactions enable row level security;
 alter table activity_logs enable row level security;
+alter table size_exchanges enable row level security;
 
 do $$
 declare
@@ -297,7 +329,7 @@ begin
     'app_settings', 'staff_users', 'warehouses', 'contacts', 'products',
     'product_variants', 'batches', 'batch_items', 'batch_costs',
     'stock_balances', 'stock_movements', 'sales', 'sale_items',
-    'rfq_projects', 'cash_transactions', 'activity_logs'
+    'rfq_projects', 'cash_transactions', 'activity_logs', 'size_exchanges'
   ]
   loop
     execute format('drop policy if exists "Allow staging access %1$s" on %1$s;', tbl);
