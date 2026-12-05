@@ -1,5 +1,4 @@
 import { AppLanguage, AppStateData, Sale } from '../types';
-import { VANGUARD_PDF_LOGO_SVG } from '../components/VanguardLogo';
 
 function esc(str: string): string {
   return String(str || '')
@@ -13,11 +12,22 @@ function fmtNum(n: number): string {
   return Math.round(n || 0).toLocaleString('en-US');
 }
 
-export function openFormalA4Pdf(
+const VG_SHIELD_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 132" width="54" height="60" fill="none"><path d="M60 4C43 4 25 8 10 14V56C10 92 34 116 60 128C86 116 110 92 110 56V14C95 8 77 4 60 4Z" fill="#55689F"/><path d="M60 10C45 10 29 13.5 16 18.8V56C16 88 37 109.5 60 120.5C83 109.5 104 88 104 56V18.8C91 13.5 75 10 60 10Z" fill="#55689F" stroke="#D6E0F0" stroke-width="3.2"/><text x="60" y="75" text-anchor="middle" fill="#FFFFFF" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="42" letter-spacing="1">VG</text></svg>`;
+const VG_SHIELD_DATA_URI = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(VG_SHIELD_SVG)}`;
+
+interface FormalA4Document {
+  pdfTitleStem: string;
+  docTitle: string;
+  pageStyles: string;
+  pageHtml: string;
+  previewHtml: string;
+}
+
+function buildFormalA4Document(
   sale: Sale,
   state: AppStateData,
   lang: AppLanguage
-): boolean {
+): FormalA4Document {
   const { settings, batches, warehouses, variants, contacts } = state;
   const isQuote = sale.docType === 'quotation';
   const isSample = sale.docType === 'sample';
@@ -67,9 +77,17 @@ export function openFormalA4Pdf(
           })
           .join(' + ');
 
+  const defaultLogoHtml = `<div style="display:inline-flex;align-items:center;gap:12px;">
+    <img src="${VG_SHIELD_DATA_URI}" width="54" height="60" alt="VG" style="width:54px;height:60px;flex-shrink:0;display:block;" />
+    <div style="text-align:center;line-height:1.15;">
+      <div style="font-family:Arial,Helvetica,sans-serif;font-size:25px;font-weight:400;letter-spacing:3.5px;color:#474B52;">VANGUARD</div>
+      <div style="font-family:Arial,Helvetica,sans-serif;font-size:10.5px;font-weight:700;letter-spacing:2.4px;color:#646A73;margin-top:3px;">SAFETY PRIORITY</div>
+    </div>
+  </div>`;
+
   const logoHtml = settings.companyLogoDataUrl
     ? `<img src="${settings.companyLogoDataUrl}" alt="Logo" style="max-height:64px;max-width:190px;object-fit:contain;" />`
-    : VANGUARD_PDF_LOGO_SVG;
+    : defaultLogoHtml;
 
   const companyAddress =
     settings.companyAddress || 'No. 176, Nguwah street, Ahlone township, Yangon.';
@@ -171,12 +189,7 @@ export function openFormalA4Pdf(
     ? '#B91C1C'
     : '#15803D';
 
-  const html = `<!doctype html>
-<html lang="${lang}">
-<head>
-  <meta charset="utf-8" />
-  <title>${esc(pdfTitleStem)}</title>
-  <style>
+  const pageStyles = `
     @page { size: A4 portrait; margin: 14mm; }
     * { box-sizing: border-box; }
     body {
@@ -187,15 +200,6 @@ export function openFormalA4Pdf(
       background: #F1F5F9;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
-    }
-    .toolbar {
-      position: sticky; top: 0; z-index: 10;
-      background: #1E3A6D; color: #FFF; padding: 10px 18px;
-      display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    }
-    .toolbar button {
-      background: #DCE9F5; color: #1E3A6D; border: none; padding: 8px 18px;
-      border-radius: 8px; font-weight: 800; font-size: 13px; cursor: pointer;
     }
     .page {
       width: 210mm; min-height: 297mm; margin: 16px auto; background: #FFF;
@@ -279,15 +283,40 @@ export function openFormalA4Pdf(
       .toolbar { display: none !important; }
       .page { width: 100%; min-height: auto; margin: 0; padding: 0; box-shadow: none; }
     }
-  </style>
-</head>
-<body>
-  <div class="toolbar">
-    <div style="font-weight:700;font-size:13px;">${esc(docTitle)} #${esc(sale.invoiceNo)} (A4 Formal PDF)</div>
-    <button onclick="window.print()">Print / Save as A4 PDF</button>
-  </div>
+  `;
 
-  <div class="page">
+  const toolbarStyles = `
+    .toolbar {
+      position: sticky; top: 0; z-index: 10;
+      background: #1E3A6D; color: #FFF; padding: 10px 18px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .toolbar-actions {
+      display: flex; align-items: center; gap: 8px;
+    }
+    .toolbar button {
+      border: none; padding: 8px 16px; border-radius: 8px;
+      font-weight: 800; font-size: 13px; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .toolbar button.btn-print {
+      background: #FFFFFF; color: #1E3A6D;
+    }
+    .toolbar button.btn-print:hover {
+      background: #DCE9F5;
+    }
+    .toolbar button.btn-pdf {
+      background: #10B981; color: #FFFFFF;
+    }
+    .toolbar button.btn-pdf:hover {
+      background: #059669;
+    }
+    .toolbar button:disabled {
+      opacity: 0.65; cursor: not-allowed;
+    }
+  `;
+
+  const pageHtml = `<div class="page">
     <div class="header">
       <div class="brand">
         ${logoHtml}
@@ -347,7 +376,7 @@ export function openFormalA4Pdf(
       <div class="notes-col">
         ${sale.notes ? `<div><strong>Notes:</strong> ${esc(sale.notes)}</div>` : ''}
         ${bankInfo ? `<div class="bank-box"><strong>Payment / Bank Details:</strong>\n${esc(bankInfo)}</div>` : ''}
-        <div class="terms-box"><strong>Terms & Conditions:</strong>\n${esc(terms)}</div>
+        <div class="terms-box"><strong>Terms &amp; Conditions:</strong>\n${esc(terms)}</div>
       </div>
 
       <div class="totals-box">
@@ -376,35 +405,88 @@ export function openFormalA4Pdf(
         <div class="sig-line">Customer Signature / Received By</div>
       </div>
     </div>
+  </div>`;
+
+  const savePdfInlineScript = `<script>
+  window.__triggerSavePdf = async function () {
+    var btn = document.getElementById('btn-save-pdf');
+    var defaultLabel = '⬇ Save PDF';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Saving PDF...';
+    }
+    try {
+      if (typeof window.__saveVanguardPdf === 'function') {
+        var savedName = await window.__saveVanguardPdf();
+        if (btn) {
+          btn.textContent = savedName ? 'Saved ✓' : defaultLabel;
+        }
+        if (savedName && btn) {
+          setTimeout(function () {
+            btn.textContent = defaultLabel;
+          }, 1500);
+        }
+        return;
+      }
+      window.print();
+    } catch (e) {
+      window.print();
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+</script>`;
+
+  const previewHtml = `<!doctype html>
+<html lang="${lang}">
+<head>
+  <meta charset="utf-8" />
+  <title>${esc(pdfTitleStem)}</title>
+  <style>
+    ${pageStyles}
+    ${toolbarStyles}
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <div style="font-weight:700;font-size:13px;">${esc(docTitle)} #${esc(sale.invoiceNo)} (A4 Formal PDF)</div>
+    <div class="toolbar-actions">
+      <button type="button" class="btn-print" onclick="window.print()">🖨️ Print</button>
+      <button type="button" id="btn-save-pdf" class="btn-pdf" onclick="window.__triggerSavePdf && window.__triggerSavePdf()">⬇ Save PDF</button>
+    </div>
   </div>
+
+  ${pageHtml}
+  ${savePdfInlineScript}
 </body>
 </html>`;
 
-  const autoPrintScript = `<script>
-  (function () {
-    var printed = false;
-    function triggerPrint() {
-      if (printed) return;
-      printed = true;
-      setTimeout(function () {
-        try { window.focus(); window.print(); } catch (e) {}
-      }, 250);
-    }
-    if (document.readyState === 'complete') triggerPrint();
-    else window.addEventListener('load', triggerPrint);
-  })();
-</script>
-</body>`;
+  return { pdfTitleStem, docTitle, pageStyles, pageHtml, previewHtml };
+}
 
-  const w = window.open('', '_blank', 'width=920,height=1050');
+export function openFormalA4Pdf(
+  sale: Sale,
+  state: AppStateData,
+  lang: AppLanguage
+): boolean {
+  const { previewHtml } = buildFormalA4Document(sale, state, lang);
+
+  const w = window.open('', '_blank', 'width=940,height=1050');
   if (w) {
     w.document.open();
-    w.document.write(html.replace('</body>', autoPrintScript));
+    w.document.write(previewHtml);
     w.document.close();
+    (w as Window & { __saveVanguardPdf?: () => Promise<string | null> }).__saveVanguardPdf =
+      () => downloadFormalA4Pdf(sale, state, lang);
+    try {
+      w.focus();
+    } catch {
+      // Ignore focus error
+    }
     return true;
   }
 
-  // Fallback when browser blocks popups: render in hidden iframe and open Save-as-PDF dialog immediately
+  // Fallback when browser blocks popups: render in hidden iframe and open print dialog
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
   iframe.style.right = '0';
@@ -421,7 +503,7 @@ export function openFormalA4Pdf(
     return false;
   }
   doc.open();
-  doc.write(html);
+  doc.write(previewHtml);
   doc.close();
 
   setTimeout(() => {
@@ -436,4 +518,147 @@ export function openFormalA4Pdf(
   }, 250);
 
   return true;
+}
+
+export async function downloadFormalA4Pdf(
+  sale: Sale,
+  state: AppStateData,
+  lang: AppLanguage
+): Promise<string | null> {
+  const { pdfTitleStem, pageStyles, pageHtml } = buildFormalA4Document(sale, state, lang);
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.left = '-10000px';
+  iframe.style.top = '0';
+  iframe.style.width = '794px'; // 210mm at 96dpi
+  iframe.style.height = '1200px';
+  iframe.style.border = '0';
+  iframe.style.opacity = '0';
+  iframe.style.pointerEvents = 'none';
+  document.body.appendChild(iframe);
+
+  try {
+    const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+      import('html2canvas'),
+      import('jspdf'),
+    ]);
+
+    const iframeDoc = iframe.contentDocument || iframe.contentWindow?.document;
+    if (!iframeDoc) {
+      return null;
+    }
+
+    const standaloneHtml = `<!doctype html>
+<html lang="${lang}">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    ${pageStyles}
+    body { margin: 0; padding: 0; background: #FFFFFF; }
+    .page { width: 794px; min-height: 1123px; margin: 0; box-shadow: none; }
+  </style>
+</head>
+<body>${pageHtml}</body>
+</html>`;
+
+    iframeDoc.open();
+    iframeDoc.write(standaloneHtml);
+    iframeDoc.close();
+
+    try {
+      if (iframeDoc.fonts?.ready) {
+        await iframeDoc.fonts.ready;
+      }
+    } catch {
+      // Ignore font readiness errors
+    }
+
+    const images = Array.from(iframeDoc.querySelectorAll('img'));
+    await Promise.all(
+      images.map(
+        (img) =>
+          new Promise<void>((resolve) => {
+            if (img.complete) {
+              resolve();
+              return;
+            }
+            const timer = window.setTimeout(resolve, 1500);
+            img.addEventListener(
+              'load',
+              () => {
+                window.clearTimeout(timer);
+                resolve();
+              },
+              { once: true }
+            );
+            img.addEventListener(
+              'error',
+              () => {
+                window.clearTimeout(timer);
+                resolve();
+              },
+              { once: true }
+            );
+          })
+      )
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    const pageEl = iframeDoc.querySelector('.page') as HTMLElement | null;
+    if (!pageEl) {
+      return null;
+    }
+
+    iframe.style.height = `${Math.max(1123, pageEl.scrollHeight + 20)}px`;
+
+    const canvas = await html2canvas(pageEl, {
+      scale: 2,
+      useCORS: true,
+      allowTaint: true,
+      backgroundColor: '#ffffff',
+      width: pageEl.scrollWidth,
+      height: pageEl.scrollHeight,
+      windowWidth: pageEl.scrollWidth,
+      windowHeight: pageEl.scrollHeight,
+    });
+
+    const pdf = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: 'a4',
+      compress: true,
+    });
+    const pageWidthMm = 210;
+    const pageHeightMm = 297;
+    const imgData = canvas.toDataURL('image/png');
+    const imgWidthMm = pageWidthMm;
+    const imgHeightMm = (canvas.height * imgWidthMm) / canvas.width;
+
+    if (imgHeightMm <= pageHeightMm + 2) {
+      const fitHeight = Math.min(imgHeightMm, pageHeightMm);
+      pdf.addImage(imgData, 'PNG', 0, 0, imgWidthMm, fitHeight, undefined, 'FAST');
+    } else {
+      let heightLeft = imgHeightMm;
+      let position = 0;
+      pdf.addImage(imgData, 'PNG', 0, position, imgWidthMm, imgHeightMm, undefined, 'FAST');
+      heightLeft -= pageHeightMm;
+      while (heightLeft > 1) {
+        position = heightLeft - imgHeightMm;
+        pdf.addPage();
+        pdf.addImage(imgData, 'PNG', 0, position, imgWidthMm, imgHeightMm, undefined, 'FAST');
+        heightLeft -= pageHeightMm;
+      }
+    }
+
+    const fileName = `${pdfTitleStem}.pdf`;
+    pdf.save(fileName);
+    return fileName;
+  } catch (err) {
+    console.error('[A4 PDF]', err);
+    return null;
+  } finally {
+    iframe.remove();
+  }
 }

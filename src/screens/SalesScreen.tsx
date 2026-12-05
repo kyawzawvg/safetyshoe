@@ -3,6 +3,7 @@ import {
   Plus,
   Search,
   Printer,
+  Download,
   RotateCcw,
   Banknote,
   CheckCircle2,
@@ -19,7 +20,7 @@ import {
   formatNumber,
   todayIso,
 } from '../lib/calculations';
-import { openFormalA4Pdf } from '../lib/a4PdfPrint';
+import { downloadFormalA4Pdf, openFormalA4Pdf } from '../lib/a4PdfPrint';
 
 interface Props {
   initialAction?: string;
@@ -47,6 +48,7 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
   const [search, setSearch] = useState('');
   const [newSaleOpen, setNewSaleOpen] = useState(initialAction === 'new-sale');
   const [voucherSale, setVoucherSale] = useState<Sale | null>(null);
+  const [pdfSaving, setPdfSaving] = useState(false);
   const [paySale, setPaySale] = useState<Sale | null>(null);
   const [payAmount, setPayAmount] = useState('');
 
@@ -851,14 +853,47 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
                     if (!ok) {
                       showToast(
                         lang === 'en'
-                          ? 'Popup blocked — please allow popups to open A4 PDF'
-                          : 'Popup ပိတ်ထားပါသည် — A4 PDF ဖွင့်ရန် Popup ခွင့်ပြုပေးပါ'
+                          ? 'Popup blocked — please allow popups to open Print Preview'
+                          : 'Popup ပိတ်ထားပါသည် — Print ဖွင့်ရန် Popup ခွင့်ပြုပေးပါ'
                       );
                     }
                   }}
-                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg flex items-center gap-1 cursor-pointer"
                 >
-                  <Printer className="w-3.5 h-3.5" /> A4 PDF
+                  <Printer className="w-3.5 h-3.5" /> {lang === 'en' ? 'Print' : 'Print'}
+                </button>
+                <button
+                  disabled={pdfSaving}
+                  onClick={async () => {
+                    if (pdfSaving) return;
+                    setPdfSaving(true);
+                    try {
+                      const fileName = await downloadFormalA4Pdf(activeVoucher, state, lang);
+                      if (fileName) {
+                        showToast(
+                          lang === 'en'
+                            ? `Saved PDF: ${fileName}`
+                            : `PDF သိမ်းပြီးပါပြီ — ${fileName}`
+                        );
+                      } else {
+                        showToast(
+                          lang === 'en'
+                            ? 'Could not generate PDF — try Print preview'
+                            : 'PDF ထုတ်မရပါ — Print မှတဆင့် စမ်းကြည့်ပါ'
+                        );
+                      }
+                    } finally {
+                      setPdfSaving(false);
+                    }
+                  }}
+                  className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold rounded-lg flex items-center gap-1 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />{' '}
+                  {pdfSaving
+                    ? lang === 'en'
+                      ? 'Saving...'
+                      : 'သိမ်းနေသည်...'
+                    : 'Save PDF'}
                 </button>
                 {isOwnerAdmin && (
                   <>
