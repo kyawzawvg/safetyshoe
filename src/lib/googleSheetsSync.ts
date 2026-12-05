@@ -575,6 +575,7 @@ export function applySheetSnapshotToState(
   // 4. Sales (preserve local draft quotations + load all non-Lost rows from Google Sheet)
   const localQuotations = prev.sales.filter((s) => s.docType === 'quotation');
   const sheetSales: Sale[] = [];
+  const usedSaleIds = new Set<string>();
   const dagonWh =
     prev.warehouses.find((w) => w.id === 'wh_dsk' || /dagon/i.test(w.name))?.id || 'wh_dsk';
   const ahloneWh =
@@ -654,9 +655,17 @@ export function applySheetSnapshotToState(
         : undefined;
 
     if (mergeTarget) {
+      const existingItemIds = new Set(mergeTarget.items.map((x) => x.id));
       mergeTarget.items = [
         ...mergeTarget.items,
-        ...saleObj.items.map((it) => ({ ...it, saleId: mergeTarget.id })),
+        ...saleObj.items.map((it, idx2) => {
+          let nextItemId = it.id;
+          if (existingItemIds.has(nextItemId)) {
+            nextItemId = `${it.id}_${it.batchId || idx2}`;
+          }
+          existingItemIds.add(nextItemId);
+          return { ...it, id: nextItemId, saleId: mergeTarget.id };
+        }),
       ];
       mergeTarget.totalQty += saleObj.totalQty;
       mergeTarget.totalSaleMmk += saleObj.totalSaleMmk;
@@ -666,6 +675,16 @@ export function applySheetSnapshotToState(
       mergeTarget.paidMmk += saleObj.paidMmk;
       mergeTarget.unpaidMmk += saleObj.unpaidMmk;
     } else {
+      if (usedSaleIds.has(saleObj.id)) {
+        const suffix = `${saleObj.batchId || 'b'}_${sheetSales.length}`;
+        saleObj.id = `${saleObj.id}_${suffix}`;
+        saleObj.items = saleObj.items.map((it, idx2) => ({
+          ...it,
+          id: `${it.id}_${suffix}_${idx2}`,
+          saleId: saleObj.id,
+        }));
+      }
+      usedSaleIds.add(saleObj.id);
       sheetSales.push(saleObj);
     }
   }

@@ -214,8 +214,8 @@ export interface AppContextValue {
   // Staging, Supabase & Google Sheets 2-Way Sync Actions
   resetToExcelStaging: () => void;
   testCloudConnection: (url: string, anonKey: string) => Promise<{ ok: boolean; message: string }>;
-  syncPushToSupabase: () => Promise<{ ok: boolean; message: string }>;
-  syncPullFromSupabase: () => Promise<{ ok: boolean; message: string }>;
+  syncPushToSupabase: (urlOverride?: string, keyOverride?: string) => Promise<{ ok: boolean; message: string }>;
+  syncPullFromSupabase: (urlOverride?: string, keyOverride?: string) => Promise<{ ok: boolean; message: string }>;
   testGoogleSheet: (url: string, key: string) => Promise<{ ok: boolean; message: string }>;
   syncPullFromGoogleSheet: (silent?: boolean) => Promise<{ ok: boolean; message: string }>;
   syncPushToGoogleSheet: () => Promise<{ ok: boolean; message: string }>;
@@ -2475,6 +2475,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const prevSettings = stateRef.current.settings;
       const nextRounding = patch.costRoundingMode ?? prevSettings.costRoundingMode;
       const nextLowStock = patch.lowStockThreshold ?? prevSettings.lowStockThreshold;
+      stateRef.current = {
+        ...stateRef.current,
+        settings: { ...prevSettings, ...patch },
+      };
       setState((prev) => ({
         ...prev,
         settings: { ...prev.settings, ...patch },
@@ -2595,9 +2599,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return res;
   }, [lang]);
 
-  const syncPushToSupabase = useCallback(async () => {
+  const syncPushToSupabase = useCallback(async (urlOverride?: string, keyOverride?: string) => {
     setSyncStatus('syncing');
-    const res = await pushStateToSupabase(stateRef.current, lang);
+    const snap: AppStateData = {
+      ...stateRef.current,
+      settings: {
+        ...stateRef.current.settings,
+        supabaseUrl: urlOverride !== undefined ? urlOverride : stateRef.current.settings.supabaseUrl,
+        supabaseAnonKey: keyOverride !== undefined ? keyOverride : stateRef.current.settings.supabaseAnonKey,
+      },
+    };
+    const res = await pushStateToSupabase(snap, lang);
     if (res.ok) {
       cloudReadyRef.current = true;
       setSyncStatus('connected');
@@ -2608,11 +2620,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return res;
   }, [showToast, lang]);
 
-  const syncPullFromSupabase = useCallback(async () => {
+  const syncPullFromSupabase = useCallback(async (urlOverride?: string, keyOverride?: string) => {
     setSyncStatus('syncing');
     const res = await pullStateFromSupabase(
-      stateRef.current.settings.supabaseUrl,
-      stateRef.current.settings.supabaseAnonKey,
+      urlOverride !== undefined ? urlOverride : stateRef.current.settings.supabaseUrl,
+      keyOverride !== undefined ? keyOverride : stateRef.current.settings.supabaseAnonKey,
       stateRef.current,
       lang
     );

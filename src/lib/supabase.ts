@@ -49,6 +49,14 @@ export function getSupabaseClient(url?: string, key?: string): SupabaseClient | 
   return cachedClient;
 }
 
+function dedupeById<T extends { id: string }>(arr: T[]): T[] {
+  const m = new Map<string, T>();
+  for (const item of arr) {
+    if (item && item.id) m.set(item.id, item);
+  }
+  return [...m.values()];
+}
+
 function safePgDate(val: string | undefined | null, allowNull: true): string | null;
 function safePgDate(val: string | undefined | null, allowNull?: false): string;
 function safePgDate(val: string | undefined | null, allowNull = false): string | null {
@@ -150,7 +158,7 @@ export async function upsertActivityLogsToSupabase(
   if (!client || logs.length === 0) return false;
   try {
     const { error } = await client.from('activity_logs').upsert(
-      logs.map((l) => ({
+      dedupeById(logs).map((l) => ({
         id: l.id,
         timestamp: l.timestamp,
         actor_name: l.actorName,
@@ -214,7 +222,7 @@ export async function upsertSizeExchangesToSupabase(
   if (!client || exchanges.length === 0) return false;
   try {
     const { error } = await client.from('size_exchanges').upsert(
-      exchanges.map((ex) => ({
+      dedupeById(exchanges).map((ex) => ({
         id: ex.id,
         sale_id: ex.saleId,
         invoice_no: ex.invoiceNo,
@@ -386,7 +394,7 @@ export async function pushStateToSupabase(
         is_staging: state.settings.isStaging,
       }),
       client.from('staff_users').upsert(
-        state.staffUsers.map((u) => ({
+        dedupeById(state.staffUsers).map((u) => ({
           id: u.id,
           name: u.name,
           phone: u.phone,
@@ -397,7 +405,7 @@ export async function pushStateToSupabase(
         }))
       ),
       client.from('warehouses').upsert(
-        state.warehouses.map((w) => ({
+        dedupeById(state.warehouses).map((w) => ({
           id: w.id,
           name: w.name,
           code: w.code,
@@ -407,7 +415,7 @@ export async function pushStateToSupabase(
         }))
       ),
       client.from('contacts').upsert(
-        state.contacts.map((c) => ({
+        dedupeById(state.contacts).map((c) => ({
           id: c.id,
           name: c.name,
           phone: c.phone,
@@ -420,7 +428,7 @@ export async function pushStateToSupabase(
         }))
       ),
       client.from('products').upsert(
-        state.products.map((p) => ({
+        dedupeById(state.products).map((p) => ({
           id: p.id,
           sku_code: p.skuCode,
           name: p.name,
@@ -433,7 +441,7 @@ export async function pushStateToSupabase(
         }))
       ),
       client.from('product_variants').upsert(
-        state.variants.map((v) => ({
+        dedupeById(state.variants).map((v) => ({
           id: v.id,
           product_id: v.productId,
           size_label: v.sizeLabel,
@@ -459,9 +467,10 @@ export async function pushStateToSupabase(
       }
     }
 
-    if (state.batches.length > 0) {
+    const uniqueBatches = dedupeById(state.batches);
+    if (uniqueBatches.length > 0) {
       const bRes = await client.from('batches').upsert(
-        state.batches.map((b) => {
+        uniqueBatches.map((b) => {
           let code = (b.batchCode || b.id).trim();
           if (seenBatchCodes.has(code)) code = `${code} (${b.id})`;
           seenBatchCodes.add(code);
@@ -484,8 +493,8 @@ export async function pushStateToSupabase(
       if (bRes.error) throw new Error(bRes.error.message);
     }
 
-    const validBatchItems = state.batchItems.filter(
-      (i) => batchIds.has(i.batchId) && variantIds.has(i.variantId)
+    const validBatchItems = dedupeById(
+      state.batchItems.filter((i) => batchIds.has(i.batchId) && variantIds.has(i.variantId))
     );
     if (validBatchItems.length > 0) {
       const biRes = await client.from('batch_items').upsert(
@@ -504,7 +513,7 @@ export async function pushStateToSupabase(
       if (biRes.error) throw new Error(biRes.error.message);
     }
 
-    const validBatchCosts = state.batchCosts.filter((c) => batchIds.has(c.batchId));
+    const validBatchCosts = dedupeById(state.batchCosts.filter((c) => batchIds.has(c.batchId)));
     if (validBatchCosts.length > 0) {
       const bcRes = await client.from('batch_costs').upsert(
         validBatchCosts.map((c) => ({
@@ -536,7 +545,7 @@ export async function pushStateToSupabase(
         dedupBalancesMap.set(key, s);
       }
     }
-    const dedupBalances = [...dedupBalancesMap.values()];
+    const dedupBalances = dedupeById([...dedupBalancesMap.values()]);
     if (dedupBalances.length > 0) {
       const sbRes = await client.from('stock_balances').upsert(
         dedupBalances.map((s) => ({
@@ -551,7 +560,7 @@ export async function pushStateToSupabase(
       if (sbRes.error) throw new Error(sbRes.error.message);
     }
 
-    const validMoves = state.stockMovements.filter((m) => variantIds.has(m.variantId));
+    const validMoves = dedupeById(state.stockMovements.filter((m) => variantIds.has(m.variantId)));
     if (validMoves.length > 0) {
       const smRes = await client.from('stock_movements').upsert(
         validMoves.map((m) => ({
@@ -571,9 +580,11 @@ export async function pushStateToSupabase(
       if (smRes.error) throw new Error(smRes.error.message);
     }
 
-    if (state.sales.length > 0) {
+    const uniqueSales = dedupeById(state.sales);
+    const uniqueSaleIds = new Set(uniqueSales.map((s) => s.id));
+    if (uniqueSales.length > 0) {
       const sRes = await client.from('sales').upsert(
-        state.sales.map((s) => ({
+        uniqueSales.map((s) => ({
           id: s.id,
           invoice_no: s.invoiceNo,
           doc_type: s.docType,
@@ -599,7 +610,11 @@ export async function pushStateToSupabase(
       );
       if (sRes.error) throw new Error(sRes.error.message);
 
-      const allItems = state.sales.flatMap((s) => s.items).filter((it) => variantIds.has(it.variantId));
+      const allItems = dedupeById(
+        uniqueSales
+          .flatMap((s) => s.items)
+          .filter((it) => variantIds.has(it.variantId) && uniqueSaleIds.has(it.saleId))
+      );
       if (allItems.length > 0) {
         const siRes = await client.from('sale_items').upsert(
           allItems.map((it) => ({
@@ -619,9 +634,10 @@ export async function pushStateToSupabase(
       }
     }
 
-    if (state.rfqProjects.length > 0) {
+    const uniqueRfqs = dedupeById(state.rfqProjects);
+    if (uniqueRfqs.length > 0) {
       const rRes = await client.from('rfq_projects').upsert(
-        state.rfqProjects.map((r) => ({
+        uniqueRfqs.map((r) => ({
           id: r.id,
           rfq_ref: r.rfqRef,
           quote_no: r.quoteNo,
@@ -642,9 +658,10 @@ export async function pushStateToSupabase(
       if (rRes.error) throw new Error(rRes.error.message);
     }
 
-    if (state.cashTransactions.length > 0) {
+    const uniqueCash = dedupeById(state.cashTransactions);
+    if (uniqueCash.length > 0) {
       const ctRes = await client.from('cash_transactions').upsert(
-        state.cashTransactions.map((t) => ({
+        uniqueCash.map((t) => ({
           id: t.id,
           tx_date: safePgDate(t.txDate),
           direction: t.direction,

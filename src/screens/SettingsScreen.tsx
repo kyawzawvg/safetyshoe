@@ -174,7 +174,7 @@ export const SettingsScreen: React.FC = () => {
   const handlePushCloud = async () => {
     setBusy(true);
     updateSettings({ supabaseUrl: sbUrl.trim(), supabaseAnonKey: sbKey.trim() });
-    const res = await syncPushToSupabase();
+    const res = await syncPushToSupabase(sbUrl.trim(), sbKey.trim());
     setCloudMsg({ ok: res.ok, text: res.message });
     setBusy(false);
   };
@@ -182,7 +182,7 @@ export const SettingsScreen: React.FC = () => {
   const handlePullCloud = async () => {
     setBusy(true);
     updateSettings({ supabaseUrl: sbUrl.trim(), supabaseAnonKey: sbKey.trim() });
-    const res = await syncPullFromSupabase();
+    const res = await syncPullFromSupabase(sbUrl.trim(), sbKey.trim());
     setCloudMsg({ ok: res.ok, text: res.message });
     setBusy(false);
   };
