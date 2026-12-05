@@ -49,6 +49,14 @@ export function getSupabaseClient(url?: string, key?: string): SupabaseClient | 
   return cachedClient;
 }
 
+function safePgDate(val: string | undefined | null, allowNull: true): string | null;
+function safePgDate(val: string | undefined | null, allowNull?: false): string;
+function safePgDate(val: string | undefined | null, allowNull = false): string | null {
+  const s = String(val || '').trim().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  return allowNull ? null : new Date().toISOString().slice(0, 10);
+}
+
 function isMissingTableError(err: { code?: string; message?: string }): boolean {
   const msg = (err.message || '').toLowerCase();
   return (
@@ -211,7 +219,7 @@ export async function upsertSizeExchangesToSupabase(
         sale_id: ex.saleId,
         invoice_no: ex.invoiceNo,
         customer_name: ex.customerName,
-        exchange_date: ex.exchangeDate,
+        exchange_date: safePgDate(ex.exchangeDate),
         from_variant_id: ex.fromVariantId,
         from_size: ex.fromSize,
         from_batch_id: ex.fromBatchId,
@@ -345,7 +353,11 @@ export async function pushStateToSupabase(
   state: AppStateData,
   lang: AppLanguage = 'my'
 ): Promise<{ ok: boolean; schemaMissing?: boolean; message: string }> {
-  const client = getSupabaseClient(state.settings.supabaseUrl, state.settings.supabaseAnonKey);
+  const { resolvedUrl, resolvedKey } = resolveSupabaseConfig(
+    state.settings.supabaseUrl,
+    state.settings.supabaseAnonKey
+  );
+  const client = getSupabaseClient(resolvedUrl, resolvedKey);
   if (!client) {
     return {
       ok: false,
@@ -357,6 +369,13 @@ export async function pushStateToSupabase(
   }
 
   try {
+    const whIds = new Set(state.warehouses.map((w) => w.id));
+    const contactIds = new Set(state.contacts.map((c) => c.id));
+    const productIds = new Set(state.products.map((p) => p.id));
+    const variantIds = new Set(state.variants.map((v) => v.id));
+    const batchIds = new Set(state.batches.map((b) => b.id));
+    const saleIds = new Set(state.sales.map((s) => s.id));
+    const seenBatchCodes = new Set<string>();
     const ops = [
       client.from('app_settings').upsert({
         id: state.settings.id || 'default',
@@ -440,31 +459,41 @@ export async function pushStateToSupabase(
       }
     }
 
-    const bRes = await client.from('batches').upsert(
-      state.batches.map((b) => ({
-        id: b.id,
-        batch_code: b.batchCode,
-        round_label: b.roundLabel,
-        product_id: b.productId,
-        supplier_id: b.supplierId || null,
-        order_date: b.orderDate || null,
-        arrival_date: b.arrivalDate || null,
-        status: b.status,
-        split_method: b.splitMethod,
-        total_ordered_qty: b.totalOrderedQty,
-        total_received_qty: b.totalReceivedQty,
-        notes: b.notes,
-      }))
-    );
-    if (bRes.error) throw new Error(bRes.error.message);
+    if (state.batches.length > 0) {
+      const bRes = await client.from('batches').upsert(
+        state.batches.map((b) => {
+          let code = (b.batchCode || b.id).trim();
+          if (seenBatchCodes.has(code)) code = `${code} (${b.id})`;
+          seenBatchCodes.add(code);
+          return {
+            id: b.id,
+            batch_code: code,
+            round_label: b.roundLabel,
+            product_id: productIds.has(b.productId) ? b.productId : state.products[0]?.id || 'prod_vanguard',
+            supplier_id: b.supplierId && contactIds.has(b.supplierId) ? b.supplierId : null,
+            order_date: safePgDate(b.orderDate, true),
+            arrival_date: safePgDate(b.arrivalDate, true),
+            status: b.status,
+            split_method: b.splitMethod,
+            total_ordered_qty: b.totalOrderedQty,
+            total_received_qty: b.totalReceivedQty,
+            notes: b.notes,
+          };
+        })
+      );
+      if (bRes.error) throw new Error(bRes.error.message);
+    }
 
-    if (state.batchItems.length > 0) {
+    const validBatchItems = state.batchItems.filter(
+      (i) => batchIds.has(i.batchId) && variantIds.has(i.variantId)
+    );
+    if (validBatchItems.length > 0) {
       const biRes = await client.from('batch_items').upsert(
-        state.batchItems.map((i) => ({
+        validBatchItems.map((i) => ({
           id: i.id,
           batch_id: i.batchId,
           variant_id: i.variantId,
-          warehouse_id: i.warehouseId || null,
+          warehouse_id: i.warehouseId && whIds.has(i.warehouseId) ? i.warehouseId : null,
           ordered_qty: i.orderedQty,
           received_qty: i.receivedQty,
           base_unit_price_original: i.baseUnitPriceOriginal,
@@ -475,14 +504,15 @@ export async function pushStateToSupabase(
       if (biRes.error) throw new Error(biRes.error.message);
     }
 
-    if (state.batchCosts.length > 0) {
+    const validBatchCosts = state.batchCosts.filter((c) => batchIds.has(c.batchId));
+    if (validBatchCosts.length > 0) {
       const bcRes = await client.from('batch_costs').upsert(
-        state.batchCosts.map((c) => ({
+        validBatchCosts.map((c) => ({
           id: c.id,
           batch_id: c.batchId,
           cost_group: c.costGroup,
           label: c.label,
-          paid_date: c.paidDate,
+          paid_date: safePgDate(c.paidDate),
           original_currency: c.originalCurrency,
           original_amount: c.originalAmount,
           fx_rate_used: c.fxRateUsed,
@@ -493,29 +523,45 @@ export async function pushStateToSupabase(
       if (bcRes.error) throw new Error(bcRes.error.message);
     }
 
-    if (state.stockBalances.length > 0) {
+    const dedupBalancesMap = new Map<string, (typeof state.stockBalances)[number]>();
+    for (const s of state.stockBalances) {
+      if (!variantIds.has(s.variantId) || !batchIds.has(s.batchId) || !whIds.has(s.warehouseId)) {
+        continue;
+      }
+      const key = `${s.variantId}::${s.batchId}::${s.warehouseId}`;
+      const prevBal = dedupBalancesMap.get(key);
+      if (prevBal) {
+        dedupBalancesMap.set(key, { ...prevBal, qtyOnHand: prevBal.qtyOnHand + s.qtyOnHand });
+      } else {
+        dedupBalancesMap.set(key, s);
+      }
+    }
+    const dedupBalances = [...dedupBalancesMap.values()];
+    if (dedupBalances.length > 0) {
       const sbRes = await client.from('stock_balances').upsert(
-        state.stockBalances.map((s) => ({
+        dedupBalances.map((s) => ({
           id: s.id,
           variant_id: s.variantId,
           batch_id: s.batchId,
           warehouse_id: s.warehouseId,
           qty_on_hand: s.qtyOnHand,
-        }))
+        })),
+        { onConflict: 'variant_id,batch_id,warehouse_id' }
       );
       if (sbRes.error) throw new Error(sbRes.error.message);
     }
 
-    if (state.stockMovements.length > 0) {
+    const validMoves = state.stockMovements.filter((m) => variantIds.has(m.variantId));
+    if (validMoves.length > 0) {
       const smRes = await client.from('stock_movements').upsert(
-        state.stockMovements.map((m) => ({
+        validMoves.map((m) => ({
           id: m.id,
-          move_date: m.moveDate,
+          move_date: safePgDate(m.moveDate),
           move_type: m.moveType,
           variant_id: m.variantId,
-          batch_id: m.batchId || null,
-          from_warehouse_id: m.fromWarehouseId || null,
-          to_warehouse_id: m.toWarehouseId || null,
+          batch_id: m.batchId && batchIds.has(m.batchId) ? m.batchId : null,
+          from_warehouse_id: m.fromWarehouseId && whIds.has(m.fromWarehouseId) ? m.fromWarehouseId : null,
+          to_warehouse_id: m.toWarehouseId && whIds.has(m.toWarehouseId) ? m.toWarehouseId : null,
           qty: m.qty,
           ref_no: m.refNo,
           note: m.note,
@@ -532,11 +578,11 @@ export async function pushStateToSupabase(
           invoice_no: s.invoiceNo,
           doc_type: s.docType,
           status: s.status,
-          sale_date: s.saleDate,
-          customer_id: s.customerId || null,
+          sale_date: safePgDate(s.saleDate),
+          customer_id: s.customerId && contactIds.has(s.customerId) ? s.customerId : null,
           customer_name: s.customerName,
-          warehouse_id: s.warehouseId || null,
-          batch_id: s.batchId || null,
+          warehouse_id: s.warehouseId && whIds.has(s.warehouseId) ? s.warehouseId : null,
+          batch_id: s.batchId && batchIds.has(s.batchId) ? s.batchId : null,
           total_qty: s.totalQty,
           unit_sell_price_mmk: s.unitSellPriceMmk,
           total_sale_mmk: s.totalSaleMmk,
@@ -545,7 +591,7 @@ export async function pushStateToSupabase(
           gross_profit_mmk: s.grossProfitMmk,
           paid_mmk: s.paidMmk,
           unpaid_mmk: s.unpaidMmk,
-          credit_due_date: s.creditDueDate || null,
+          credit_due_date: safePgDate(s.creditDueDate, true),
           delivery_site: s.deliverySite || '',
           notes: s.notes,
           created_by: s.createdBy,
@@ -553,14 +599,14 @@ export async function pushStateToSupabase(
       );
       if (sRes.error) throw new Error(sRes.error.message);
 
-      const allItems = state.sales.flatMap((s) => s.items);
+      const allItems = state.sales.flatMap((s) => s.items).filter((it) => variantIds.has(it.variantId));
       if (allItems.length > 0) {
         const siRes = await client.from('sale_items').upsert(
           allItems.map((it) => ({
             id: it.id,
             sale_id: it.saleId,
             variant_id: it.variantId,
-            batch_id: it.batchId || null,
+            batch_id: it.batchId && batchIds.has(it.batchId) ? it.batchId : null,
             qty: it.qty,
             returned_qty: it.returnedQty,
             sell_price_mmk: it.sellPriceMmk,
@@ -579,10 +625,10 @@ export async function pushStateToSupabase(
           id: r.id,
           rfq_ref: r.rfqRef,
           quote_no: r.quoteNo,
-          customer_id: r.customerId || null,
+          customer_id: r.customerId && contactIds.has(r.customerId) ? r.customerId : null,
           customer_name: r.customerName,
           revision_no: r.revisionNo,
-          deadline: r.deadline || null,
+          deadline: safePgDate(r.deadline, true),
           delivery_site: r.deliverySite,
           scope_summary: r.scopeSummary,
           annex_ready: r.annexReady,
@@ -600,12 +646,12 @@ export async function pushStateToSupabase(
       const ctRes = await client.from('cash_transactions').upsert(
         state.cashTransactions.map((t) => ({
           id: t.id,
-          tx_date: t.txDate,
+          tx_date: safePgDate(t.txDate),
           direction: t.direction,
           category: t.category,
           amount_mmk: t.amountMmk,
-          linked_batch_id: t.linkedBatchId || null,
-          linked_sale_id: t.linkedSaleId || null,
+          linked_batch_id: t.linkedBatchId && batchIds.has(t.linkedBatchId) ? t.linkedBatchId : null,
+          linked_sale_id: t.linkedSaleId && saleIds.has(t.linkedSaleId) ? t.linkedSaleId : null,
           note: t.note,
           extra_ref: t.extraRef || '',
           created_by: t.createdBy,
