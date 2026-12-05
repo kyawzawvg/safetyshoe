@@ -848,8 +848,14 @@ export const SalesScreen: React.FC<Props> = ({ initialAction }) => {
 
       {/* Voucher / Receipt View Modal */}
       {activeVoucher && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl p-5 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto">
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setVoucherSale(null)}
+        >
+          <div
+            className="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl p-5 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between border-b border-slate-200 pb-3 no-print">
               <h3 className="font-bold text-base text-slate-900">
                 {t('voucher_title')} #{activeVoucher.invoiceNo}

@@ -317,16 +317,28 @@ function buildFormalA4Document(
   const toolbarStyles = `
     .toolbar {
       position: sticky; top: 0; z-index: 10;
-      background: #1E3A6D; color: #FFF; padding: 10px 18px;
-      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      background: #1E3A6D; color: #FFF;
+      padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      flex-wrap: wrap;
+    }
+    .toolbar-left {
+      display: flex; align-items: center; gap: 10px; min-width: 0;
     }
     .toolbar-actions {
       display: flex; align-items: center; gap: 8px;
     }
     .toolbar button {
-      border: none; padding: 8px 16px; border-radius: 8px;
+      border: none; padding: 8px 14px; border-radius: 8px;
       font-weight: 800; font-size: 13px; cursor: pointer;
       display: inline-flex; align-items: center; gap: 6px;
+    }
+    .toolbar button.btn-back {
+      background: rgba(255,255,255,0.16); color: #FFFFFF;
+      border: 1px solid rgba(255,255,255,0.28);
+    }
+    .toolbar button.btn-back:hover {
+      background: rgba(255,255,255,0.28);
     }
     .toolbar button.btn-print {
       background: #FFFFFF; color: #1E3A6D;
@@ -464,6 +476,23 @@ function buildFormalA4Document(
       if (btn) btn.disabled = false;
     }
   };
+  window.__closePreview = function () {
+    try { window.close(); } catch (e) {}
+    setTimeout(function () {
+      if (!window.closed) {
+        if (window.history.length > 1) {
+          window.history.back();
+        } else if (window.opener && !window.opener.closed) {
+          try { window.opener.focus(); } catch (e) {}
+        }
+      }
+    }, 60);
+  };
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && window.__closePreview) {
+      window.__closePreview();
+    }
+  });
 </script>`;
 
   const previewHtml = `<!doctype html>
@@ -478,7 +507,10 @@ function buildFormalA4Document(
 </head>
 <body>
   <div class="toolbar">
-    <div style="font-weight:700;font-size:13px;">${esc(docTitle)} #${esc(sale.invoiceNo)} (A4 Formal PDF)</div>
+    <div class="toolbar-left">
+      <button type="button" class="btn-back" onclick="window.__closePreview && window.__closePreview()">← Back</button>
+      <div style="font-weight:700;font-size:13px;">${esc(docTitle)} #${esc(sale.invoiceNo)} (A4 Formal PDF)</div>
+    </div>
     <div class="toolbar-actions">
       <button type="button" class="btn-print" onclick="window.print()">🖨️ Print</button>
       <button type="button" id="btn-save-pdf" class="btn-pdf" onclick="window.__triggerSavePdf && window.__triggerSavePdf()">⬇ Save PDF</button>
@@ -523,7 +555,7 @@ export function openFormalA4Pdf(
   }
 
   const w = window.open('', '_blank', 'width=940,height=1050');
-  if (w) {
+  if (w && w !== window) {
     w.document.open();
     w.document.write(previewHtml);
     w.document.close();

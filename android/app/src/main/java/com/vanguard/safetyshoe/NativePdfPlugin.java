@@ -113,10 +113,8 @@ public class NativePdfPlugin extends Plugin {
                     try {
                         Intent viewIntent = new Intent(Intent.ACTION_VIEW);
                         viewIntent.setDataAndType(viewUri, "application/pdf");
-                        viewIntent.addFlags(
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK
-                        );
-                        getContext().startActivity(viewIntent);
+                        viewIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        getActivity().startActivity(viewIntent);
                     } catch (Exception ignored) {
                         // Device has no PDF viewer installed; file is still saved in Downloads
                     }
