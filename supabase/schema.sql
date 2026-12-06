@@ -23,6 +23,10 @@ create table if not exists app_settings (
   company_bank_info text default '',
   invoice_terms text default '',
   quotation_terms text default '',
+  google_sheet_sync_url text default '',
+  google_sheet_sync_key text default '',
+  google_sheet_auto_sync boolean not null default true,
+  google_sheet_last_sync_at text default '',
   updated_at timestamptz not null default now()
 );
 

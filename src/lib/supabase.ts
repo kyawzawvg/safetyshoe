@@ -677,7 +677,7 @@ export async function pushStateToSupabase(
       if (ctRes.error) throw new Error(ctRes.error.message);
     }
 
-    // Failsafe v2 cloud extensions (Company Profile columns, size_exchanges, activity_logs)
+    // Failsafe v2 cloud extensions (Company Profile columns, Google Sheet sync config, size_exchanges, activity_logs)
     // Wrapped so core sync still succeeds gracefully if migration SQL hasn't been run yet
     try {
       await client
@@ -695,18 +695,34 @@ export async function pushStateToSupabase(
     } catch {
       // Columns added by migration_v2_full_db.sql
     }
+    try {
+      const gsPatch: Record<string, unknown> = {
+        google_sheet_auto_sync: state.settings.googleSheetAutoSync !== false,
+      };
+      if (state.settings.googleSheetSyncUrl?.trim()) {
+        gsPatch.google_sheet_sync_url = state.settings.googleSheetSyncUrl.trim();
+      }
+      if (state.settings.googleSheetSyncKey?.trim()) {
+        gsPatch.google_sheet_sync_key = state.settings.googleSheetSyncKey.trim();
+      }
+      if (state.settings.googleSheetLastSyncAt) {
+        gsPatch.google_sheet_last_sync_at = state.settings.googleSheetLastSyncAt;
+      }
+      await client
+        .from('app_settings')
+        .update(gsPatch)
+        .eq('id', state.settings.id || 'default');
+    } catch {
+      // Google Sheet sync columns added by migration_v2_full_db.sql
+    }
     if (state.sizeExchanges && state.sizeExchanges.length > 0) {
-      await upsertSizeExchangesToSupabase(
-        state.sizeExchanges,
-        state.settings.supabaseUrl,
-        state.settings.supabaseAnonKey
-      );
+      await upsertSizeExchangesToSupabase(state.sizeExchanges, resolvedUrl, resolvedKey);
     }
     if (state.activityLogs && state.activityLogs.length > 0) {
       await upsertActivityLogsToSupabase(
         state.activityLogs.slice(0, 200),
-        state.settings.supabaseUrl,
-        state.settings.supabaseAnonKey
+        resolvedUrl,
+        resolvedKey
       );
     }
 
@@ -868,10 +884,16 @@ export async function pullStateFromSupabase(
             isStaging: Boolean(sRow.is_staging),
             supabaseUrl: resolvedUrl,
             supabaseAnonKey: resolvedKey,
-            googleSheetSyncUrl: fallback.settings.googleSheetSyncUrl || '',
-            googleSheetSyncKey: fallback.settings.googleSheetSyncKey || '',
-            googleSheetAutoSync: fallback.settings.googleSheetAutoSync !== false,
-            googleSheetLastSyncAt: fallback.settings.googleSheetLastSyncAt,
+            googleSheetSyncUrl:
+              (sRow.google_sheet_sync_url as string) || fallback.settings.googleSheetSyncUrl || '',
+            googleSheetSyncKey:
+              (sRow.google_sheet_sync_key as string) || fallback.settings.googleSheetSyncKey || '',
+            googleSheetAutoSync:
+              sRow.google_sheet_auto_sync !== undefined && sRow.google_sheet_auto_sync !== null
+                ? Boolean(sRow.google_sheet_auto_sync)
+                : fallback.settings.googleSheetAutoSync !== false,
+            googleSheetLastSyncAt:
+              (sRow.google_sheet_last_sync_at as string) || fallback.settings.googleSheetLastSyncAt,
             companyLogoDataUrl:
               (sRow.company_logo_data_url as string) || fallback.settings.companyLogoDataUrl,
             companyAddress:

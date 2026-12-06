@@ -11,6 +11,10 @@ alter table app_settings add column if not exists company_email text default '';
 alter table app_settings add column if not exists company_bank_info text default '';
 alter table app_settings add column if not exists invoice_terms text default '';
 alter table app_settings add column if not exists quotation_terms text default '';
+alter table app_settings add column if not exists google_sheet_sync_url text default '';
+alter table app_settings add column if not exists google_sheet_sync_key text default '';
+alter table app_settings add column if not exists google_sheet_auto_sync boolean not null default true;
+alter table app_settings add column if not exists google_sheet_last_sync_at text default '';
 
 -- 2. Audit & Activity Log Table
 create table if not exists activity_logs (
